@@ -10,6 +10,7 @@
 #include "RippleComponent.h"
 #include "ClothComponent.h"
 #include "WindComponent.h"
+#include "RiverFlowComponent.h"
 #include <glm/glm.hpp>
 #include <entt/entt.hpp>
 #include <FaluEngine/EngineExport.h>
@@ -68,4 +69,18 @@ namespace FaluEngine
 	/// @param world 
 	/// @return 
 	FALU_SCENE_API glm::vec3 sampleSceneWind(const glm::vec3& world);
+
+	/// @brief 川を再現するコンポーネントを付与：付与時に不足している必要コンポーネントもつける
+	/// @param scene 
+	/// @param  
+	/// @param  
+	/// @param params 
+	/// @return 
+	FALU_SCENE_API void addRiverComponents(Scene& scene, Entity entity, RiverFlowComponent params = {});
+
+	/// @brief 川の流れの方向を位置から取得
+	/// @param scene 
+	/// @param worldPos 
+	/// @return 
+	FALU_SCENE_API glm::vec3 sampleRiverFlow(Scene& scene, const glm::vec3& worldPos);
 }

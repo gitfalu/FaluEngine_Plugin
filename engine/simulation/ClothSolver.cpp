@@ -42,6 +42,10 @@ namespace FaluEngine
 					add(id(i, j), id(i + 1, j + 1), false);
 					add(id(i + 1, j), id(i, j + 1), false);
 				}
+
+				// 曲げ拘束
+				if (i + 2 < m_nx) add(id(i, j), id(i + 2, j), true);
+				if (j + 2 < m_ny) add(id(i, j), id(i, j + 2), true);
 			}
 
 		m_cellArea = (std::max)(width * height / static_cast<float>(n), 1e-6f);
@@ -84,8 +88,8 @@ namespace FaluEngine
 			//===== 外力：風/空気抵抗 =======
 			std::fill(m_force.begin(), m_force.end(), glm::vec3(0.0f));
 			if (params.airDrag > 0.0f)
-			{
-				for (size_t t = 0; t + 2 < m_force.size(); t += 3)
+			{ // 
+				for (size_t t = 0; t + 2 < m_tris.size(); t += 3)
 				{
 					const uint32_t a = m_tris[t], b = m_tris[t + 1], c = m_tris[t + 2];
 					const glm::vec3 cen = (m_pos[a] + m_pos[b] + m_pos[c]) * (1.0f / 3.0f);
@@ -175,8 +179,7 @@ namespace FaluEngine
 			for (size_t i = 0; i < n; ++i)
 			{
 				if (m_invMass[i] == 0.0f) continue;
-				m_vel[i] == (m_pos[i] - m_prev[i]) / h;
-				m_vel[i] == (m_pos[i] - m_prev[i]) / h;
+				m_vel[i] = (m_pos[i] - m_prev[i]) / h;
 				if (m_contact[i]) m_vel[i] *= (1.0f - 0.5f * fr);
 			}
 		}

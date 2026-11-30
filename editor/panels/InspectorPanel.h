@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 #include "scene/SceneManager.h"
 #include "FaluEngine/Scene.h"
 #include <imgui.h>
@@ -25,29 +25,33 @@ namespace Editor
 		void drawCameraComponent(FaluEngine::Scene* scene, entt::entity entity);
 		void drawRigidbodyComponent(FaluEngine::Scene* scene, entt::entity entity);
 		void drawTerrainComponent(FaluEngine::Scene* scene, entt::entity entity, ID3D11Device* device);
-		//====== •¨—ƒVƒ~ƒ…ƒŒ[ƒVƒ‡ƒ“ƒRƒ“ƒ|[ƒlƒ“ƒg
-		/// @brief …–ÊƒRƒ“ƒ|[ƒlƒ“ƒg‚Ì•ÒW€–Ú•`‰æ
-		/// @param scene ƒAƒNƒeƒBƒuƒV[ƒ“
-		/// @param entity ‘I‘ğ‚µ‚Ä‚¢‚éƒGƒ“ƒeƒBƒeƒB
+		//====== ç‰©ç†ã‚·ãƒŸãƒ¥ãƒ¬ãƒ¼ã‚·ãƒ§ãƒ³ã‚³ãƒ³ãƒãƒ¼ãƒãƒ³ãƒˆ
+		/// @brief æ°´é¢ã‚³ãƒ³ãƒãƒ¼ãƒãƒ³ãƒˆã®ç·¨é›†é …ç›®æç”»
+		/// @param scene ã‚¢ã‚¯ãƒ†ã‚£ãƒ–ã‚·ãƒ¼ãƒ³
+		/// @param entity é¸æŠã—ã¦ã„ã‚‹ã‚¨ãƒ³ãƒ†ã‚£ãƒ†ã‚£
 		void drawRippleComponent(FaluEngine::Scene* scene, entt::entity entity);
-		/// @brief •zƒRƒ“ƒ|[ƒlƒ“ƒg‚Ì•ÒW€–Ú‰æ–Ê
-		/// @param scene ƒAƒNƒeƒBƒuƒV[ƒ“
-		/// @param entity ‘I‘ğ’†ƒGƒ“ƒeƒBƒeƒB
+		/// @brief å¸ƒã‚³ãƒ³ãƒãƒ¼ãƒãƒ³ãƒˆã®ç·¨é›†é …ç›®ç”»é¢
+		/// @param scene ã‚¢ã‚¯ãƒ†ã‚£ãƒ–ã‚·ãƒ¼ãƒ³
+		/// @param entity é¸æŠä¸­ã‚¨ãƒ³ãƒ†ã‚£ãƒ†ã‚£
 		void drawClothComponent(FaluEngine::Scene* scene, entt::entity entity);
-		/// @brief •—ƒRƒ“ƒ|[ƒlƒ“ƒg‚Ì•ÒW€–Ú‰æ–Ê
-		/// @param scene ƒAƒNƒeƒBƒuƒV[ƒ“
-		/// @param entity ‘I‘ğ’†ƒGƒ“ƒeƒBƒeƒB
+		/// @brief é¢¨ã‚³ãƒ³ãƒãƒ¼ãƒãƒ³ãƒˆã®ç·¨é›†é …ç›®ç”»é¢
+		/// @param scene ã‚¢ã‚¯ãƒ†ã‚£ãƒ–ã‚·ãƒ¼ãƒ³
+		/// @param entity é¸æŠä¸­ã‚¨ãƒ³ãƒ†ã‚£ãƒ†ã‚£
 		void drawWindComponent(FaluEngine::Scene* scene, entt::entity entity);
+		/// @brief å·ã‚³ãƒ³ãƒãƒ¼ãƒãƒ³ãƒˆã®ç·¨é›†é …ç›®ç”»é¢
+		/// @param scene 
+		/// @param entity 
+		void drawRiverComponent(FaluEngine::Scene* scene, entt::entity entity);
 
-		//====== ƒ†[ƒU[¶¬ƒXƒNƒŠƒvƒg ========
+		//====== ãƒ¦ãƒ¼ã‚¶ãƒ¼ç”Ÿæˆã‚¹ã‚¯ãƒªãƒ—ãƒˆ ========
 
-		/// @brief LuaƒXƒNƒŠƒvƒgƒRƒ“ƒ|[ƒlƒ“ƒg‚Ì•ÒW(‚Ù‚Úg‚Á‚Ä‚È‚¢)
-		/// @param scene ƒAƒNƒeƒBƒuƒV[ƒ“
-		/// @param entity ‘I‘ğ’†ƒGƒ“ƒeƒBƒeƒB
+		/// @brief Luaã‚¹ã‚¯ãƒªãƒ—ãƒˆã‚³ãƒ³ãƒãƒ¼ãƒãƒ³ãƒˆã®ç·¨é›†(ã»ã¼ä½¿ã£ã¦ãªã„)
+		/// @param scene ã‚¢ã‚¯ãƒ†ã‚£ãƒ–ã‚·ãƒ¼ãƒ³
+		/// @param entity é¸æŠä¸­ã‚¨ãƒ³ãƒ†ã‚£ãƒ†ã‚£
 		void drawScriptComponent(FaluEngine::Scene* scene, entt::entity entity);
-		/// @brief C++ƒXƒNƒŠƒvƒg•ÒW€–Ú‰æ–Ê
-		/// @param scene ƒAƒNƒeƒBƒuƒV[ƒ“
-		/// @param entity ‘I‘ğ’†ƒGƒ“ƒeƒBƒeƒB
+		/// @brief C++ã‚¹ã‚¯ãƒªãƒ—ãƒˆç·¨é›†é …ç›®ç”»é¢
+		/// @param scene ã‚¢ã‚¯ãƒ†ã‚£ãƒ–ã‚·ãƒ¼ãƒ³
+		/// @param entity é¸æŠä¸­ã‚¨ãƒ³ãƒ†ã‚£ãƒ†ã‚£
 		void drawNativeScriptComponent(FaluEngine::Scene* scene, entt::entity entity);
 
 		void drawLightComponent(FaluEngine::Scene* scene, entt::entity entity);

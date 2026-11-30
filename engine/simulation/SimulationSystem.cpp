@@ -365,10 +365,125 @@ namespace FaluEngine
 		}
 	}
 
+	/*
+	
+	川
+
+	*/
+
+	namespace
+	{
+		void sanitize(RiverFlowComponent& r)
+		{
+			r.params.lengthSegments = std::clamp(r.params.lengthSegments, 2u, 1024u);
+			r.params.widthSegments = std::clamp(r.params.widthSegments, 1u, 64u);
+			r.params.width = (std::max)(r.params.width, 0.01f);
+		}
+
+		void ensureRiverBuilt(RiverFlowComponent& r, MeshComponent& mesh, ID3D11Device* device)
+		{
+			sanitize(r);
+
+			if (!r.path.valid() || r.builtPoints != r.points)
+			{
+				r.path.build(r.points);
+				r.builtPoints = r.points;
+			}
+
+			const size_t expectVerts = static_cast<size_t>(r.params.lengthSegments + 1) *
+				(r.params.widthSegments + 1);
+			const bool ownsMesh = mesh.cachedMesh &&
+				r.ownedMesh.lock() == mesh.cachedMesh &&
+				mesh.cachedMesh->vertices.size() == expectVerts;
+			if (r.built && ownsMesh &&
+				r.builtLengthSegments == r.params.lengthSegments &&
+				r.builtWidthSegments == r.params.widthSegments)
+				return;
+
+			std::vector<Vertex> verts(expectVerts); // 中身は舞フレーム更新
+			auto idx = buildGridIndices(r.params.widthSegments + 1, r.params.lengthSegments + 1);
+			mesh.cachedMesh = createDynamicMeshAsset(device, std::move(verts), std::move(idx));
+			mesh.visible = true;
+			r.ownedMesh = mesh.cachedMesh;
+			r.built = true;
+			r.builtLengthSegments = r.params.lengthSegments;
+			r.builtWidthSegments = r.params.widthSegments;
+			r.stats.vertexCount = static_cast<uint32_t>(expectVerts);
+		}
+	}
+
+	void addRiverComponents(Scene& scene, Entity entity, RiverFlowComponent params)
+	{
+		(void)scene;
+		if (entity.hasComponent<RiverFlowComponent>())
+		{
+			LOG_WARN("addRiverComponent: entity already has a RiverFlowComponent.");
+			return;
+		}
+		entity.addComponent<RiverFlowComponent>(std::move(params));
+		if (!entity.hasComponent<MeshComponent>())
+			entity.addComponent<MeshComponent>();
+	}
+
+	glm::vec3 sampleRiverFlow(Scene& scene, const glm::vec3& worldPos)
+	{
+		auto view = scene.registry().view<RiverFlowComponent, TransformComponent>();
+		for (auto e : view)
+		{
+			auto& r = view.get<RiverFlowComponent>(e);
+			if (!r.path.valid()) continue;
+			const glm::mat4& world = view.get<TransformComponent>(e).worldMatrix;
+			const glm::vec3 local = glm::vec3(glm::inverse(world) * glm::vec4(worldPos, 1.0f));
+			const glm::vec3 flow = evalRiverFlow(r.path, r.params, local);
+			if (flow != glm::vec3(0.0f))
+				return glm::mat3(world) * flow;
+		}
+		return glm::vec3(0.0f);
+	}
+
+	/// @brief 
+	/// @param scene 
+	/// @param dt 
+	static void updateRiver(Scene& scene, float dt)
+	{
+		auto& reg = scene.registry();
+		auto view = reg.view<RiverFlowComponent, MeshComponent>();
+		if (view.begin() == view.end()) return;
+
+		auto* renderer = static_cast<DX11Renderer*>(getActiveRenderer());
+		if (!renderer) return;
+		ID3D11Device* device = renderer->getDevice();
+		ID3D11DeviceContext* ctx = renderer->getContext();
+		const float cdt = (std::min)(dt, 1.0f / 30.0f);
+
+		for (auto e : view)
+		{
+			auto& r = view.get<RiverFlowComponent>(e);
+			auto& mesh = view.get<MeshComponent>(e);
+
+			ensureRiverBuilt(r, mesh, device);
+			if (!mesh.cachedMesh || !r.path.valid()) continue;
+
+			const auto tStep = Clock::now();
+			if (r.simulate) r.time += cdt;
+			r.stats.stepMs = msSince(tStep);
+
+			const auto tMesh = Clock::now();
+			buildRiverVertices<Vertex>(r.path, r.params, r.time, r.scratch, mesh.cachedMesh->vertices);
+			uploadDynamicVertices(ctx, *mesh.cachedMesh);
+			r.stats.meshMs = msSince(tMesh);
+
+			const float total = r.stats.stepMs + r.stats.meshMs;
+			r.stats.avgTotalMs = r.stats.avgTotalMs == 0.0f ? total :
+				r.stats.avgTotalMs + (total - r.stats.avgTotalMs) * 0.05f;
+		}
+	}
+
 	void FaluEngine::updateSimulation(Scene& scene, float dt)
 	{
 		updateWind(scene, dt);
 		updateRipples(scene, dt);
 		updateCloths(scene, dt);
+		updateRiver(scene,dt);
 	}
 }

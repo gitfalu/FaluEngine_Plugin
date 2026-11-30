@@ -91,7 +91,7 @@ namespace FaluEngine
 		if (nx < 2 || ny < 2) return;
 		const size_t n = static_cast<size_t>(nx) * ny;
 		scratchPos.resize(n);
-		scratchNrm.resize(n,glm::vec3(0.0f));
+		scratchNrm.assign(n,glm::vec3(0.0f));
 		for (size_t i = 0; i < n; ++i)
 			scratchPos[i] = glm::vec3(invWorld * glm::vec4(sim.positions()[i], 1.0f));
 
@@ -111,7 +111,7 @@ namespace FaluEngine
 				const float l = glm::length(scratchNrm[k]);
 				const glm::vec3 nrm = l > 1e-10f ? scratchNrm[k] / l : glm::vec3(0.0f, 0.0f, -1.0f);
 				const uint32_t il = i > 0 ? i - 1 : i, ir = i + 1 < nx ? i + 1 : i;
-				glm::vec3 tan = scratchPos[static_cast<size_t>(j) * nx + ir] - scratchPos[static_cast<size_t>(j) * nx + i];
+				glm::vec3 tan = scratchPos[static_cast<size_t>(j) * nx + ir] - scratchPos[static_cast<size_t>(j) * nx + il];
 				const float tl = glm::length(tan);
 				tan = tl > 1e-10f ? tan / tl : glm::vec3(1.0f, 0.0f, 0.0f);
 

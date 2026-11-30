@@ -16,6 +16,8 @@
 #include "FaluEngine/AudioTypes.h"
 #include "FaluEngine/Entity.h"
 #include <random>
+#include <limits>
+#include <cmath>
 
 namespace FaluEngine {
     struct MeshAsset;
@@ -78,7 +80,48 @@ struct TransformComponent {
     void setRotationQuat(const glm::quat& q)
     {
         rotation = q;
-        rotationEulerHint = glm::degrees(glm::eulerAngles(q));
+        // 
+        rotationEulerHint = quatToEulerClosest(q, rotationEulerHint);
+    }
+
+    //==== 回転同期 ======
+    static glm::quat eulerToQuat(const glm::vec3& deg) 
+    {
+        return glm::quat(glm::radians(deg));
+    }
+
+    static glm::vec3 quatToEulerClosest(const glm::quat& q, const glm::vec3& prevDeg)
+    {
+        const glm::vec3 e = glm::degrees(glm::eulerAngles(q));
+        const glm::vec3 cands[2] = { e,glm::vec3(e.x + 180.0f,180.0f - e.y,e.z + 180.0f) };
+        glm::vec3 best = e;
+        float bestDist = (std::numeric_limits<float>::max)();
+        for (glm::vec3 c : cands)
+        {
+            for (int i = 0; i < 3; ++i)
+                c[i] -= 360.0f * std::round((c[i] - prevDeg[i]) / 360.0f);
+            const glm::vec3 d = c - prevDeg;
+            const float dist = glm::dot(d, d);
+            if (dist < bestDist) { bestDist = dist; best = c; }
+        }
+        return best;
+    }
+
+    [[nodiscard]] bool isEulerHintInSync() const
+    {
+        return std::abs(glm::dot(eulerToQuat(rotationEulerHint), rotation)) > 0.999999f;
+    }
+
+    void syncEulerHint()
+    {
+        if (!isEulerHintInSync())
+            rotationEulerHint = quatToEulerClosest(rotation, rotationEulerHint);
+    }
+
+    [[nodiscard]] glm::vec3 getEulerDegrees()
+    {
+        syncEulerHint();
+        return rotationEulerHint;
     }
 };
 

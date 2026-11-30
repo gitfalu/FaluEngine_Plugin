@@ -377,7 +377,7 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
                 static_cast<float>(renderer->getHeight());
 
             // カメラの情報に座標などの情報を更新
-            glm::vec3 euler = glm::degrees(glm::eulerAngles(t.rotation));
+            glm::vec3 euler = t.getEulerDegrees();
             cam.camera.setPosition(t.position);
             cam.camera.setPitch(euler.x);
             cam.camera.setYaw(euler.y);

@@ -12,6 +12,7 @@
 #include "simulation/RippleComponent.h"
 #include "simulation/ClothComponent.h"
 #include "simulation/WindComponent.h"
+#include "simulation/RiverFlowComponent.h"
 #include "core/Logger.h"
 #include "core/PathResolver.h"
 #include "renderer/dx11/DX11Renderer.h"
@@ -110,6 +111,7 @@ namespace FaluEngine
 				entityJson["transform"] = {
 					{"position",vec3ToJson(t.position)},
 					{"rotation",quatToJson(t.rotation)},
+					{"rotationEuler",vec3ToJson(t.rotationEulerHint)},
 					{"scale",vec3ToJson(t.scale)}
 				};
 			}
@@ -355,11 +357,12 @@ namespace FaluEngine
 					{"simulate",c.simulate},{"resX",c.resX},{"resY",c.resY},
 					{"width",c.width},{"height",c.height},{"pinMode",c.pinMode},
 					{"doubleSided",c.doubleSided},{"uvTiling",c.uvTiling},
-					{"subSteps",c.substeps},{"iterations",c.iterations},
+					{"substeps",c.substeps},{"iterations",c.iterations},
+					{"stiffness",c.stiffness},{"bendStiffness",c.bendStiffness},
 					{"damping",c.damping},{"gravity",c.gravity},
 					{"airDrag",c.airDrag},{"areaDensity",c.areaDensity},
 					{"thickness",c.thickness},{"windInfluence",c.windInfluence},
-					{"groundEnabed",c.groundEnabed},{"groundY",c.groundY},
+					{"groundEnabled",c.groundEnabed},{"groundY",c.groundY},
 					{"friction",c.friction},{"spheres",spheres}
 				};
 			}
@@ -373,6 +376,25 @@ namespace FaluEngine
 					{"speed",w.params.speed},{"gustStrength",w.params.gustStrength},
 					{"gustFrequency",w.params.gustFrequency},{"turbulence",w.params.turbulence},
 					{"turbulenceScale",w.params.turbulenceScale}
+				};
+			}
+
+			// River
+			if (m_scene.registry().all_of<RiverFlowComponent>(entity))
+			{
+				auto& r = m_scene.registry().get<RiverFlowComponent>(entity);
+				json pts = json::array();
+				for (const auto& p : r.points) pts.push_back({ p.x,p.y,p.z });
+				entityJson["river"] =
+				{
+					{"simulate",r.simulate},{"points",pts},
+					{"width",r.params.width},
+					{"lengthSegments",r.params.lengthSegments},{"widthSegments",r.params.widthSegments},
+					{"flowSpeed",r.params.flowSpeed},
+					{"waveAmplitude",r.params.waveAmplitude},{"waveLength",r.params.waveLength},
+					{"crossAmplitude",r.params.crossAmplitude},{"crossLength",r.params.crossLength},
+					{"uvLength",r.params.uvLength},{"uvWidthTiles",r.params.uvWidthTiles},
+					{"uvScroll",r.params.uvScroll}
 				};
 			}
 
@@ -466,6 +488,8 @@ namespace FaluEngine
 				auto& tj = entityJson["transform"];
 				t.position = vec3FromJson(tj["position"]);
 				t.rotation = quatFromJson(tj["rotation"],t.rotation);
+				if (tj.contains("rotationEuler")) t.rotationEulerHint = vec3FromJson(tj["rotationEuler"]);
+				t.syncEulerHint();
 				t.scale = vec3FromJson(tj["scale"]);
 			}
 
@@ -701,7 +725,7 @@ namespace FaluEngine
 				c.pinMode = cj.value("pinMode", 0);
 				c.doubleSided = cj.value("doubleSided", true);
 				c.uvTiling = cj.value("uvTiling", 1.0f);
-				c.substeps = cj.value("substeps", 4); c.iterations = cj.value("iterations", 6);
+				c.substeps = cj.value("substeps", cj.value("subSteps",4)); c.iterations = cj.value("iterations", 6);
 				c.stiffness = cj.value("stiffness", 1.0f);
 				c.bendStiffness = cj.value("bendStiffness", 0.3f);
 				c.damping = cj.value("damping", 0.2f);
@@ -710,14 +734,14 @@ namespace FaluEngine
 				c.areaDensity = cj.value("areaDensity", 0.5f);
 				c.thickness = cj.value("thickness", 0.02f);
 				c.windInfluence = cj.value("windInfluence", 1.0f);
-				c.groundEnabed = cj.value("groundEnabled", false);
+				c.groundEnabed = cj.value("groundEnabled", cj.value("groundEnabed",false));
 				c.groundY = cj.value("groundY",0.0f);
 				c.friction = cj.value("friction", 0.5f);
 				if (cj.contains("spheres") && cj["spheres"].is_array())
 				{
 					for (size_t i = 0; i < 4 && i < cj["spheres"].size(); ++i)
 					{
-						auto& sj = cj["spheres"][1];
+						auto& sj = cj["spheres"][i];
 						if (sj.contains("center") && sj["center"].is_array() &&
 							sj["center"].size() == 3)
 							c.spheres[i].center = { sj["center"][0].get<float>(),sj["center"][1].get<float>(),sj["center"][2].get<float>() };
@@ -739,6 +763,32 @@ namespace FaluEngine
 				w.params.gustFrequency = wj.value("gustFrequency", 0.3f);
 				w.params.turbulence = wj.value("turbulence", 0.25f);
 				w.params.turbulenceScale = wj.value("turbulenceScale", 0.35f);
+			}
+
+			// RiverComponent
+			if (entityJson.contains("river"))
+			{
+				auto& rj = entityJson["river"];
+				auto& r = entity.addComponent<RiverFlowComponent>();
+				r.simulate = rj.value("simulate", true);
+				if (rj.contains("points") && rj["points"].is_array())
+				{
+					r.points.clear();
+					for (auto& pj : rj["points"])
+						if (pj.is_array() && pj.size() == 3)
+							r.points.push_back({ pj[0].get<float>(),pj[1].get<float>(),pj[2].get<float>() });
+				}
+				r.params.width = rj.value("width", 4.0f);
+				r.params.lengthSegments = rj.value("lengthSegments", 64u);
+				r.params.widthSegments = rj.value("widthSegments", 8u);
+				r.params.flowSpeed = rj.value("flowSpeed", 2.0f);
+				r.params.waveAmplitude = rj.value("waveAmplitude", 0.05f);
+				r.params.waveLength = rj.value("waveLength", 2.0f);
+				r.params.crossAmplitude = rj.value("crossAmplitude", 0.02f);
+				r.params.crossLength = rj.value("crossLength", 1.2f);
+				r.params.uvLength = rj.value("uvLength", 4.0f);
+				r.params.uvWidthTiles = rj.value("uvWidthTiles", 1.0f);
+				r.params.uvScroll = rj.value("uvScroll", true);
 			}
 		}
 
