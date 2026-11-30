@@ -11,6 +11,7 @@
 #include "terrain/TerrainComponent.h"
 #include "terrain/TerrainFactory.h"
 #include "tools/TerrainSculptTool.h"
+#include "simulation/SimulationSystem.h"
 #include "core/PathResolver.h"
 #include "FaluEngine/UITypes.h"
 #include "audio/AudioClip.h"
@@ -62,6 +63,12 @@ namespace Editor
 		drawRigidbodyComponent(scene, selected);
 		drawTerrainComponent(scene, selected, device);
 
+		//=== 物理シミュ ======
+		drawRippleComponent(scene, selected);
+		drawClothComponent(scene, selected);
+		drawWindComponent(scene, selected);
+		drawRiverComponent(scene, selected);
+
 		//==== Script ====
 		drawScriptComponent(scene, selected);
 		drawNativeScriptComponent(scene, selected);
@@ -110,7 +117,7 @@ namespace Editor
 
 			ImGui::DragFloat3(TR("Position"), glm::value_ptr(t.position), 0.1f);
 
-			
+			t.syncEulerHint();
 			glm::vec3 eular = t.rotationEulerHint;
 			if (ImGui::DragFloat3(TR("Rotation"), glm::value_ptr(eular), 0.5f))
 			{
@@ -408,6 +415,221 @@ namespace Editor
 
 			ImGui::TextDisabled(TR("Vertices: %u x %u"), terrain.vertexCountX(), terrain.vertexCountZ());
 		}
+	}
+
+	void InspectorPanel::drawRippleComponent(FaluEngine::Scene* scene, entt::entity entity) 
+	{
+		if (!drawComponentHeader<FaluEngine::RippleComponent>("Water Ripple", scene, entity))return;
+		{
+			auto& r = scene->registry().get<FaluEngine::RippleComponent>(entity);
+
+			ImGui::Checkbox(TR("Simulate"), &r.simulate);
+
+			int res = static_cast<int>(r.resolution);
+			if (ImGui::DragInt(TR("Resolution"), &res, 1.0f, 2, 512))
+				r.resolution = static_cast<uint32_t>(res);
+			ImGui::DragFloat(TR("Size X"), &r.sizeX, 0.5f, 0.1f, 2000.0f);
+			ImGui::DragFloat(TR("Size Z"), &r.sizeZ, 0.5f, 0.1f, 2000.0f);
+			ImGui::Checkbox(TR("Centered"), &r.centered);
+			ImGui::DragFloat(TR("UV Tiling"), &r.uvTiling, 0.1f, 0.0f, 100.0f);
+
+			if (ImGui::TreeNodeEx(TR("Ripple"), ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				ImGui::DragFloat(TR("Wave Speed"), &r.waveSpeed, 0.1f, 0.0f, 50.0f);
+				ImGui::DragFloat(TR("Damping"), &r.damping, 0.01f, 0.0f, 10.0f);
+				ImGui::DragFloat(TR("Max Height"), &r.maxHeight, 0.01f, 0.01f, 10.0f);
+				ImGui::DragInt(TR("Absorb Width"), &r.absorbWidth, 1.0f, 0, 64);
+				ImGui::TreePop();
+			}
+
+			if (ImGui::TreeNode(TR("Swell (Gerstner)")))
+			{
+				ImGui::DragFloat(TR("Time Scale"), &r.waveTimeScale, 0.01f, 0.0f, 10.0f);
+				for (int i = 0; i < 4; ++i)
+				{
+					ImGui::PushID(i);
+					ImGui::TextDisabled("Wave %d", i);
+					ImGui::DragFloat(TR("Amplitude"), &r.waves[i].amplitude, 0.005f, 0.0f, 5.0f);
+					ImGui::DragFloat(TR("Wavelength"), &r.waves[i].wavelength, 0.1f, 0.1f, 200.0f);
+					ImGui::DragFloat(TR("Direction"), &r.waves[i].directionDeg, 1.0f, -360.0f, 360.0f);
+					ImGui::DragFloat(TR("Steepness"), &r.waves[i].steepness, 0.01f, 0.0f, 1.0f);
+					ImGui::PopID();
+				}
+				ImGui::TreePop();
+			}
+
+			if (ImGui::TreeNode(TR("Rain")))
+			{
+				ImGui::DragFloat(TR("Drops / sec"), &r.dropPerSecond, 0.1f, 0.0f, 200.0f);
+				ImGui::DragFloat(TR("Drop Strength"), &r.dropStrength, 0.01f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Drop Radius"), &r.dropRadius, 0.05f, 0.05f, 20.0f);
+				int seed = static_cast<int>(r.seed);
+				if (ImGui::DragInt(TR("Seed"), &seed, 1.0f, 1, 1000000))
+					r.seed = static_cast<uint32_t>(seed);
+				ImGui::TreePop();
+			}
+
+			if (ImGui::Button(TR("Drop at Center")))
+			{
+				glm::vec3 p = scene->registry().get<FaluEngine::TransformComponent>(entity).position;
+				FaluEngine::addRippleImpulse(*scene, entity, p, -r.dropStrength * 2.0f, r.dropRadius * 1.5f);
+			}
+			ImGui::SameLine();
+			if (ImGui::Button(TR("Reset")))
+				FaluEngine::resetRipple(r);
+
+			ImGui::Separator();
+			ImGui::TextDisabled(TR("Verts: %u SubSteps: %d"), r.stats.vertexCount, r.stats.subSteps);
+			ImGui::TextDisabled(TR("Step %.3f ms / Mesh %.3f ms / Avg %.3f ms"),
+				r.stats.stepMs, r.stats.meshMs, r.stats.avgTotalMs);
+		}
+	}
+
+	void InspectorPanel::drawClothComponent(FaluEngine::Scene* scene, entt::entity entity)
+	{
+		if (!drawComponentHeader<FaluEngine::ClothComponent>("Cloth", scene, entity)) return;
+		{
+			auto& c = scene->registry().get<FaluEngine::ClothComponent>(entity);
+
+			ImGui::Checkbox(TR("Simulate"), &c.simulate);
+
+			int rx = static_cast<int>(c.resX), ry = static_cast<int>(c.resY);
+			if (ImGui::DragInt(TR("Resolution X"), &rx, 1.0f, 2, 120)) c.resX = static_cast<uint32_t>(rx);
+			if (ImGui::DragInt(TR("Resolution Y"), &ry, 1.0f, 2, 120)) c.resY = static_cast<uint32_t>(ry);
+			ImGui::DragFloat(TR("Width"), &c.width, 0.005f, 0.05f, 100.0f);
+			ImGui::DragFloat(TR("Height"), &c.height, 0.005f, 0.05f, 100.0f);
+			const char* pinItems[] = { "Top Edge","Top Corners","None" };
+			ImGui::Combo(TR("Pin"), &c.pinMode, pinItems, 3);
+			ImGui::Checkbox(TR("Double Sided"), &c.doubleSided);
+			ImGui::DragFloat(TR("UV Tiling"), &c.uvTiling, 0.05f, 0.0f, 50.0f);
+
+			if (ImGui::TreeNodeEx(TR("Physics"), ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				ImGui::DragInt(TR("Substeps"), &c.substeps, 0.2f, 1, 16);
+				ImGui::DragInt(TR("Iterations"), &c.iterations, 0.2f, 1, 32);
+				ImGui::SliderFloat(TR("Stiffness"), &c.stiffness, 0.0f, 1.0f);
+				ImGui::SliderFloat(TR("Bend Stiffness"), &c.bendStiffness, 0.0f, 1.0f);
+				ImGui::DragFloat(TR("Damping"), &c.damping, 0.01f, 0.0f, 10.0f);
+				ImGui::DragFloat(TR("Gravity"), &c.gravity, 0.1f, 0.0f, 50.0f);
+				ImGui::DragFloat(TR("Area Density"), &c.areaDensity, 0.01f, 0.01f, 10.0f);
+				ImGui::DragFloat(TR("Air Drag"), &c.airDrag, 0.005f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Wind Influence"), &c.windInfluence, 0.05f, 0.0f, 10.0f);
+				ImGui::DragFloat(TR("Thickness"), &c.thickness, 0.001f, 0.0f, 0.5f);
+				ImGui::TreePop();
+			}
+
+			if (ImGui::TreeNode(TR("Collision")))
+			{
+				ImGui::Checkbox(TR("Ground"), &c.groundEnabed);
+				ImGui::DragFloat(TR("Ground Y"), &c.groundY, 0.05f);
+				ImGui::SliderFloat(TR("Friction"), &c.friction, 0.0f, 1.0f);
+				for (int i = 0; i < 4; ++i)
+				{
+					ImGui::PushID(i);
+					ImGui::TextDisabled("Sphere %d (radius 0 = off)", i);
+					ImGui::DragFloat3(TR("Center"), &c.spheres[i].center.x, 0.05f);
+					ImGui::DragFloat(TR("Radius"), &c.spheres[i].radius, 0.02f, 0.0f, 100.0f);
+					ImGui::PopID();
+				}
+				ImGui::TreePop();
+			}
+
+			if (ImGui::Button(TR("Reset Cloth")))
+			{
+				FaluEngine::resetCloth(*scene, entity);
+			}
+
+			ImGui::Separator();
+			ImGui::TextDisabled(TR("Verts: %u"), c.stats.vertexCount);
+			ImGui::TextDisabled(TR("Step %.3f ms / Mesh %.3f ms / Avg %.3f ms"),
+				c.stats.stepMs, c.stats.meshMs, c.stats.avgTotalMs);
+		}
+	}
+
+	void InspectorPanel::drawWindComponent(FaluEngine::Scene* scene, entt::entity entity)
+	{
+		if (!drawComponentHeader<FaluEngine::WindComponent>("Wind", scene, entity)) return;
+		{
+			auto& w = scene->registry().get<FaluEngine::WindComponent>(entity);
+			ImGui::Checkbox(TR("Enabled"), &w.enabled);
+			ImGui::DragFloat(TR("Direction (deg)"), &w.params.directionDeg, 1.0f, -360.0f, 360.0f);
+			ImGui::DragFloat(TR("Pitch (deg)"), &w.params.pitchDeg, 1.0f, -90.0f, 90.0f);
+			ImGui::DragFloat(TR("Speed (m/s)"), &w.params.speed,0.1f, 0.0f, 100.0f);
+			ImGui::SliderFloat(TR("Gust Strength"), &w.params.gustStrength, 0.0f, 1.5f);
+			ImGui::DragFloat(TR("Gust Frequency"), &w.params.gustFrequency, 0.01f, 0.0f, 5.0f);
+			ImGui::DragFloat(TR("Turbulence"), &w.params.turbulence, 0.01f,0.0f, 1.0f);
+			ImGui::DragFloat(TR("Turbulence Scale"), &w.params.turbulenceScale, 0.01f, 0.0f,3.0f);
+		}
+	}
+
+	void InspectorPanel::drawRiverComponent(FaluEngine::Scene* scene, entt::entity entity)
+	{
+		if (!drawComponentHeader<FaluEngine::RiverFlowComponent>("River", scene, entity)) return;
+		{
+			auto& r = scene->registry().get<FaluEngine::RiverFlowComponent>(entity);
+			auto& p = r.params;
+
+			ImGui::Checkbox(TR("Simulate"), &r.simulate);
+			ImGui::DragFloat(TR("Width"), &p.width, 0.05f, 0.05f, 200.0f);
+
+			int ls = static_cast<int>(p.lengthSegments), ws = static_cast<int>(p.widthSegments);
+			if (ImGui::DragInt(TR("Length Segments"), &ls, 1.0f, 2, 1024)) p.lengthSegments = static_cast<uint32_t>(ls);
+			if (ImGui::DragInt(TR("Width Segments"), &ws, 1.0f, 1, 64)) p.widthSegments = static_cast<uint32_t>(ws);
+			if (r.path.valid())
+			{
+				const float seg = r.path.length() / static_cast<float>((std::max)(p.lengthSegments, 1u));
+				ImGui::TextDisabled(TR("Length %.1f m / %.2f m per segment"), r.path.length(), seg);
+				if (p.waveLength < seg * 4.0f)
+					ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", TR("Wave Length is too short for the segment size(aliasing)"));
+			}
+
+			if (ImGui::TreeNodeEx(TR("Flow"), ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				ImGui::DragFloat(TR("Flow Speed"), &p.flowSpeed, 0.05f, 0.0f, 50.0f);
+				ImGui::DragFloat(TR("Wave Amplitude"), &p.waveAmplitude, 0.005f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Wave Length"), &p.waveLength, 0.05f, 0.05f, 100.0f);
+				ImGui::DragFloat(TR("Cross Amplitude"), &p.crossAmplitude, 0.005f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Cross Length"), &p.crossLength, 0.05f, 0.05f, 100.0f);
+				ImGui::TreePop();
+			}
+
+			if (ImGui::TreeNode(TR("UV")))
+			{
+				ImGui::DragFloat(TR("UV Length (m)"), &p.uvLength, 0.05f, 0.05f, 200.0f);
+				ImGui::DragFloat(TR("UV Width Tiles"), &p.uvWidthTiles, 0.05f, 0.0f, 50.0f);
+				ImGui::Checkbox(TR("UV Scroll"), &p.uvScroll);
+				ImGui::TreePop();
+			}
+
+			if (ImGui::TreeNodeEx(TR("Path Points"), ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				for (size_t i = 0; i < r.points.size(); ++i)
+				{
+					ImGui::PushID(static_cast<int>(i));
+					ImGui::DragFloat3("##pt", &r.points[i].x, 0.1f);
+					ImGui::PopID();
+				}
+				if (ImGui::Button(TR("Add Point")))
+				{
+					glm::vec3 next = r.points.empty() ? glm::vec3(0.0f) : r.points.back();
+					if (r.points.size() >= 2)
+						next += glm::normalize(r.points.back() - r.points[r.points.size() - 2] + glm::vec3(1e-4f, 0.0f, 1e-4f)) * 5.0f;
+					else
+						next.z += 5.0f;
+					r.points.push_back(next);
+				}
+				ImGui::SameLine();
+				if (ImGui::Button(TR("Remove Last")) && r.points.size() > 2)
+					r.points.pop_back();
+				ImGui::TreePop();
+			}
+
+			ImGui::Separator();
+			ImGui::TextDisabled(TR("Verts: %u"), r.stats.vertexCount);
+			ImGui::TextDisabled(TR("Step %.3f ms / Mesh %.3f ms / Avg %.3 ms"),
+				r.stats.stepMs, r.stats.meshMs, r.stats.avgTotalMs);
+		}
+
 	}
 
 	void InspectorPanel::drawScriptComponent(FaluEngine::Scene* scene, entt::entity entity)
@@ -1116,6 +1338,56 @@ namespace Editor
 			}
 			ImGui::EndMenu();
 		}
+
+		//===== Water ======
+		if (ImGui::BeginMenu(TR("Water")))
+		{
+			if (!scene->registry().all_of<FaluEngine::RippleComponent>(entity))
+			{
+				if (ImGui::MenuItem(TR("Ripple Water Component")))
+				{
+					FaluEngine::addRippleComponents(*scene, e, FaluEngine::RippleComponent{});
+					FaluEngine::SceneManager::get().markDirty();
+				}
+			}
+			ImGui::EndMenu();
+		}
+
+		//==== Cloth / Wind ======
+		if (ImGui::BeginMenu(TR("Cloth / Wind")))
+		{
+			if (!scene->registry().all_of<FaluEngine::ClothComponent>(entity))
+			{
+				if (ImGui::MenuItem(TR("Cloth Component")))
+				{
+					FaluEngine::addClothComponents(*scene, e, FaluEngine::ClothComponent{});
+					FaluEngine::SceneManager::get().markDirty();
+				}
+			}
+			if (!scene->registry().all_of<FaluEngine::WindComponent>(entity))
+			{
+				if (ImGui::MenuItem(TR("Wind Component")))
+				{
+					scene->registry().emplace<FaluEngine::WindComponent>(entity);
+					FaluEngine::SceneManager::get().markDirty();
+				}
+			}
+			ImGui::EndMenu();
+		}
+		//==== River =====
+		if (ImGui::BeginMenu(TR("River")))
+		{
+			if (!scene->registry().all_of<FaluEngine::RiverFlowComponent>(entity))
+			{
+				if (ImGui::MenuItem(TR("River Flow Component")))
+				{
+					FaluEngine::addRiverComponents(*scene, e, FaluEngine::RiverFlowComponent{});
+					FaluEngine::SceneManager::get().markDirty();
+				}
+			}
+			ImGui::EndMenu();
+		}
+
 
 		if (ImGui::BeginMenu(TR("Scripting")))
 		{

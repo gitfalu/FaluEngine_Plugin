@@ -16,6 +16,7 @@
 #include "script/ScriptInstance.h"
 #include "physics/PhysicsSystem.h"
 #include "physics/RigidbodyComponent.h"
+#include "simulation/SimulationSystem.h"
 #include "audio/AudioEngine.h"
 #include "audio/AudioClip.h"
 
@@ -106,6 +107,9 @@ void Scene::onUpdate(float deltaTime) {
     
     PhysicsSystem::get().step(deltaTime);
     PhysicsSystem::get().syncTransforms(*this);
+
+    //==== メッシュ変形シミュレーション(水面など) =====
+    updateSimulation(*this, deltaTime);
 
     //==== Audio update =====
     AudioEngine::get().update();
@@ -373,7 +377,7 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
                 static_cast<float>(renderer->getHeight());
 
             // カメラの情報に座標などの情報を更新
-            glm::vec3 euler = glm::degrees(glm::eulerAngles(t.rotation));
+            glm::vec3 euler = t.getEulerDegrees();
             cam.camera.setPosition(t.position);
             cam.camera.setPitch(euler.x);
             cam.camera.setYaw(euler.y);
