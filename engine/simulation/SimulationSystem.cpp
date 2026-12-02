@@ -33,12 +33,12 @@ namespace FaluEngine
 		/// @param r 水面コンポーネント
 		void sanitize(RippleComponent& r)
 		{
-			r.resolution = std::clamp(r.resolution, 2u, 512u);
-			r.sizeX = (std::max)(r.sizeX, 0.01f);
-			r.sizeZ = (std::max)(r.sizeZ, 0.01f);
-			r.waveSpeed = (std::max)(r.waveSpeed, 0.0f);
-			r.damping = (std::max)(r.damping, 0.0f);
-			r.maxHeight = (std::max)(r.maxHeight, 0.001f);
+			r.resolution = std::clamp<uint32_t>(r.resolution, 2u, 512u);
+			r.sizeX = (std::max<float>)(r.sizeX, 0.01f);
+			r.sizeZ = (std::max<float>)(r.sizeZ, 0.01f);
+			r.waveSpeed = (std::max<float>)(r.waveSpeed, 0.0f);
+			r.damping = (std::max<float>)(r.damping, 0.0f);
+			r.maxHeight = (std::max<float>)(r.maxHeight, 0.001f);
 		}
 
 		/// @brief 波情報の更新を確実に行うための関数
@@ -66,7 +66,7 @@ namespace FaluEngine
 			if (r.rng == 0) r.rng = r.seed ? r.seed : 1u;
 			// 波の頂点情報をビルドする
 			std::vector<Vertex> verts;
-			buildRippleVertices<Vertex>(r.grid, r.waves, 4, r.time * r.waveTimeScale,
+			buildRippleVertices<Vertex>(r.grid, r.waves.data(), 4, r.time * r.waveTimeScale,
 				r.centered, r.uvTiling, r.scratch, verts);
 			// グリッドのインデックス情報もビルド
 			auto idx = buildGridIndices(r.resolution, r.resolution);
@@ -144,7 +144,7 @@ namespace FaluEngine
 
 			// 頂点生成->GPUアップロード
 			const auto tMesh = Clock::now();
-			buildRippleVertices<Vertex>(r.grid, r.waves, 4, r.time * r.waveTimeScale,
+			buildRippleVertices<Vertex>(r.grid, r.waves.data(), 4, r.time * r.waveTimeScale,
 				r.centered, r.uvTiling, r.scratch, mesh.cachedMesh->vertices);
 			uploadDynamicVertices(ctx, *mesh.cachedMesh);
 			r.stats.meshMs = msSince(tMesh);

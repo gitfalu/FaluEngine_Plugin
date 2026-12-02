@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "ComponentFieldUI.h"
 #include "scene/SceneManager.h"
 #include "FaluEngine/Scene.h"
 #include <imgui.h>
@@ -80,8 +81,12 @@ namespace Editor
 
 			if (!keepOpen)
 			{
-				scene->registry().remove<T>(entity);
-				FaluEngine::SceneManager::get().markDirty();
+				// ほかのコンポーネントが必須としている場合は削除しない
+				if (canRemoveComponent(scene, entity, entt::type_hash<T>::value(), label))
+				{
+					scene->registry().remove<T>(entity);
+					FaluEngine::SceneManager::get().markDirty();
+				}
 				return false;
 			}
 			return opened;

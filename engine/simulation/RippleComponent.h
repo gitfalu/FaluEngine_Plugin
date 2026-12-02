@@ -11,6 +11,7 @@
 #include <memory>
 #include <cstdint>
 #include <FaluEngine/EngineExport.h>
+#include <FaluEngine/Prop.h>
 
 namespace FaluEngine
 {
@@ -30,33 +31,27 @@ namespace FaluEngine
 	struct FALU_SCENE_API RippleComponent
 	{
 		//===== 保存されるパラメータ ======
-		bool simulate = true;
-		uint32_t resolution = 128; // 一片の頂点(2...512)
-		float sizeX = 40.0f;
-		float sizeZ = 40.0f;
-		bool centered = true; // エンティティの中心を水面の中心にするか
-		float uvTiling = 8.0f;
+		FALU_PROP(bool, simulate, true);
+		FALU_PROP(uint32_t, resolution, 128, FieldAttr::Range(2, 512, 1.0f));
+		FALU_PROP(float, sizeX, 40.0f, FieldAttr::Range(0.1f, 2000.0f, 0.5f));
+		FALU_PROP(float, sizeZ, 40.0f, FieldAttr::Range(0.1f, 2000.0f, 0.5f));
+		FALU_PROP(bool, centered, true);
+		FALU_PROP(float, uvTiling, 8.0f, FieldAttr::Range(0.0f, 100.0f, 0.1f));
 
-		float waveSpeed = 4.0f;
-		float damping = 0.6f;
-		float maxHeight = 1.5f;
-		int absorbWidth = 8;
-
-		/// @brief 水面のうねり表現
-		GerstnerWave waves[4] = {
-			{0.25f,12.0f,0.0f,0.5f},
-			{0.12f,6.0f,35.0f,0.5f},
-			{0.0f,4.0f,-50.0f,0.5f},
-			{0.0f,2.5f,80.0f,0.5f},
-		};
-		float waveTimeScale = 1.0f;
+		FALU_PROP(float, waveSpeed, 4.0f, FieldAttr::Range(0.0f, 50.0f, 0.1).Grouped("Ripple"));
+		FALU_PROP(float, damping, 0.6f, FieldAttr::Range(0.0f, 10.0f, 0.01).Grouped("Ripple"));
+		FALU_PROP(float, maxHeight, 1.5f, FieldAttr::Range(0.01f, 10.0f, 0.01).Grouped("Ripple"));
+		FALU_PROP(int, absorbWidth, 8, FieldAttr::Range(0, 64, 1.0f).Grouped("Ripple"));
+			
+		FALU_PROP_ARRAY(GerstnerWave, waves, 4, &GerstnerWave::initDefault);
+		FALU_PROP(float, waveTimeScale, 1.0f, FieldAttr::Range(0.0f, 10.0f, 0.01f).Grouped("Swell (Gerstner)"));
 
 
 		// 自動雨滴
-		float dropPerSecond = 0.0f;
-		float dropStrength = 0.4f;
-		float dropRadius = 1.0f;
-		uint32_t seed = 1;
+		FALU_PROP(float, dropPerSecond, 0.0f, FieldAttr::Range(0.0f, 200.0f, 0.1f).Grouped("Rain"));
+		FALU_PROP(float, dropStrength, 0.4f, FieldAttr::Range(0.4f, 5.0f, 0.01f).Grouped("Rain"));
+		FALU_PROP(float, dropRadius, 1.0f, FieldAttr::Range(0.05f, 20.0f, 0.05f).Grouped("Rain"));
+		FALU_PROP(uint32_t, seed, 1, FieldAttr::Range(1, 1000000, 1.0f).Grouped("Rain"));
 
 		//==== ランタイム状態 ======
 		struct Impulse

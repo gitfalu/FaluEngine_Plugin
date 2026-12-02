@@ -160,6 +160,7 @@ struct NativeScriptComponent
     // 実生成遅延用
     std::function<std::unique_ptr<NativeScript>()> factory;
     std::string scriptName;
+    std::string scriptFields; // FALU_PROP(Inspector表示&保存情報)も保持先
     bool initialize = false;
 
     template<typename T>

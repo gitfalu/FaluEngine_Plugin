@@ -3,6 +3,10 @@
 #include "FaluEngine/Entity.h"
 #include "FaluEngine/Component.h"
 #include "FaluEngine/Localization.h"
+#include "FaluEngine/ComponentRegistry.h"
+#include "ComponentFieldUI.h"
+#include "FaluEngine/PropJson.h"
+#include "FaluEngine/NativeScriptRegistry.h"
 #include "scene/SceneManager.h"
 #include "asset/loaders/MaterialLoader.h"
 #include "asset/loaders/AnimationCache.h"
@@ -83,6 +87,10 @@ namespace Editor
 		drawImageComponent(scene, selected);
 		drawSpriteAnimatorComponent(scene, selected);
 		drawButtonComponent(scene, selected);
+
+		//==== ComponentRegistry ====
+		drawRegistryComponents(scene, selected, [](entt::id_type t)
+			{return t == entt::type_hash<FaluEngine::RippleComponent>::value(); });
 
 		ImGui::Spacing();
 
@@ -423,51 +431,9 @@ namespace Editor
 		{
 			auto& r = scene->registry().get<FaluEngine::RippleComponent>(entity);
 
-			ImGui::Checkbox(TR("Simulate"), &r.simulate);
-
-			int res = static_cast<int>(r.resolution);
-			if (ImGui::DragInt(TR("Resolution"), &res, 1.0f, 2, 512))
-				r.resolution = static_cast<uint32_t>(res);
-			ImGui::DragFloat(TR("Size X"), &r.sizeX, 0.5f, 0.1f, 2000.0f);
-			ImGui::DragFloat(TR("Size Z"), &r.sizeZ, 0.5f, 0.1f, 2000.0f);
-			ImGui::Checkbox(TR("Centered"), &r.centered);
-			ImGui::DragFloat(TR("UV Tiling"), &r.uvTiling, 0.1f, 0.0f, 100.0f);
-
-			if (ImGui::TreeNodeEx(TR("Ripple"), ImGuiTreeNodeFlags_DefaultOpen))
-			{
-				ImGui::DragFloat(TR("Wave Speed"), &r.waveSpeed, 0.1f, 0.0f, 50.0f);
-				ImGui::DragFloat(TR("Damping"), &r.damping, 0.01f, 0.0f, 10.0f);
-				ImGui::DragFloat(TR("Max Height"), &r.maxHeight, 0.01f, 0.01f, 10.0f);
-				ImGui::DragInt(TR("Absorb Width"), &r.absorbWidth, 1.0f, 0, 64);
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNode(TR("Swell (Gerstner)")))
-			{
-				ImGui::DragFloat(TR("Time Scale"), &r.waveTimeScale, 0.01f, 0.0f, 10.0f);
-				for (int i = 0; i < 4; ++i)
-				{
-					ImGui::PushID(i);
-					ImGui::TextDisabled("Wave %d", i);
-					ImGui::DragFloat(TR("Amplitude"), &r.waves[i].amplitude, 0.005f, 0.0f, 5.0f);
-					ImGui::DragFloat(TR("Wavelength"), &r.waves[i].wavelength, 0.1f, 0.1f, 200.0f);
-					ImGui::DragFloat(TR("Direction"), &r.waves[i].directionDeg, 1.0f, -360.0f, 360.0f);
-					ImGui::DragFloat(TR("Steepness"), &r.waves[i].steepness, 0.01f, 0.0f, 1.0f);
-					ImGui::PopID();
-				}
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNode(TR("Rain")))
-			{
-				ImGui::DragFloat(TR("Drops / sec"), &r.dropPerSecond, 0.1f, 0.0f, 200.0f);
-				ImGui::DragFloat(TR("Drop Strength"), &r.dropStrength, 0.01f, 0.0f, 5.0f);
-				ImGui::DragFloat(TR("Drop Radius"), &r.dropRadius, 0.05f, 0.05f, 20.0f);
-				int seed = static_cast<int>(r.seed);
-				if (ImGui::DragInt(TR("Seed"), &seed, 1.0f, 1, 1000000))
-					r.seed = static_cast<uint32_t>(seed);
-				ImGui::TreePop();
-			}
+			// パラメータはPropにより自動的に表示
+			if (auto* d = FaluEngine::ComponentRegistry::get().findByType(entt::type_hash<FaluEngine::RippleComponent>::value()))
+				if (drawFields(d->fields, &r)) FaluEngine::SceneManager::get().markDirty();
 
 			if (ImGui::Button(TR("Drop at Center")))
 			{
@@ -658,12 +624,40 @@ namespace Editor
 				if (ImGui::Selectable(name.c_str(), isSelected))
 				{
 					nsc.bindByName(name);
+					nsc.scriptFields.clear();
 					nsc.instance = nullptr;
 					nsc.initialize = false;
 					FaluEngine::SceneManager::get().markDirty();
 				}
 			}
 			ImGui::EndCombo();
+		}
+
+		// FALU_PROPの宣言変数を自動UI
+		if (!nsc.scriptName.empty())
+		{
+			const auto& fields = FaluEngine::NativeScriptRegistry::get().getFields(nsc.scriptName);
+			if (!fields.empty())
+			{
+				ImGui::Separator();
+				if (nsc.instance)
+				{
+					drawFields(fields, static_cast<void*>(nsc.instance.get()));
+				}
+				else if (nsc.factory)
+				{
+					auto tmp = nsc.factory();
+					if (tmp)
+					{
+						FaluEngine::loadScriptFields(nsc, *tmp);
+						if (drawFields(fields, static_cast<void*>(tmp.get())))
+						{
+							FaluEngine::storeScriptFields(nsc, *tmp);
+							FaluEngine::SceneManager::get().markDirty();
+						}
+					}
+				}
+			}
 		}
 	}
 
@@ -1186,6 +1180,8 @@ namespace Editor
 
 		FaluEngine::Entity e(entity, scene);
 
+		drawRegistryAddMenu(scene, entity);
+		ImGui::Separator();
 
 		//====== Rendering ======
 		if (ImGui::BeginMenu(TR("Rendering")))
@@ -1338,21 +1334,7 @@ namespace Editor
 			}
 			ImGui::EndMenu();
 		}
-
-		//===== Water ======
-		if (ImGui::BeginMenu(TR("Water")))
-		{
-			if (!scene->registry().all_of<FaluEngine::RippleComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Ripple Water Component")))
-				{
-					FaluEngine::addRippleComponents(*scene, e, FaluEngine::RippleComponent{});
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-			ImGui::EndMenu();
-		}
-
+		
 		//==== Cloth / Wind ======
 		if (ImGui::BeginMenu(TR("Cloth / Wind")))
 		{

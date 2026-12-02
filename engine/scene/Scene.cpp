@@ -1,5 +1,6 @@
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Entity.h"
+#include "FaluEngine/PropJson.h"
 #include "FaluEngine/Component.h"
 #include "FaluEngine/Application.h"
 #include "FaluEngine/InputManager.h"
@@ -196,7 +197,11 @@ void Scene::onUpdate(float deltaTime) {
     for (auto& entity : nativeView)
     {
         auto& nsc = nativeView.get<NativeScriptComponent>(entity);
-        if (!nsc.instance && nsc.factory) nsc.instance = nsc.factory();
+        if (!nsc.instance && nsc.factory)
+        {
+            nsc.instance = nsc.factory();
+            if (nsc.instance) loadScriptFields(nsc, *nsc.instance);
+        }
         if (!nsc.instance) continue;
 
         Entity e(entity, this);

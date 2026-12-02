@@ -6,6 +6,7 @@
 #include <vector>
 #include <FaluEngine/EngineExport.h>
 #include "NativeScript.h"
+#include "Prop.h"
 
 namespace FaluEngine
 {
@@ -20,6 +21,7 @@ namespace FaluEngine
 		void registerScript(const std::string& name, FactoryFn factory)
 		{
 			m_factories[name] = std::move(factory);
+			m_fieldCache.erase(name);
 		}
 
 		std::unique_ptr<NativeScript> create(const std::string& name)
@@ -45,9 +47,15 @@ namespace FaluEngine
 			return result;
 		}
 
-		void clear() { m_factories.clear(); }
+		void clear() { m_factories.clear(); m_fieldCache.clear(); }
+
+		/// @brief スクリプト内のFALU_PROPの一覧を取得
+		/// @param name 
+		/// @return 
+		const std::vector<FieldDesc>& getFields(const std::string& name);
 	private:
 		std::unordered_map<std::string, FactoryFn> m_factories;
+		std::unordered_map<std::string, std::vector<FieldDesc>> m_fieldCache;
 	};
 
 

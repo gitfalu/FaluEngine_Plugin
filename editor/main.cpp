@@ -28,6 +28,7 @@
 #include "panels/ContentBrowserPanel.h"
 #include "panels/GameViewPanel.h"
 #include "panels/LLMDebugPanel.h"
+#include "panels/LogPanel.h"
 #include "panels/AnimationEventPanel.h"
 #include "panels/SpriteEditorPanel.h"
 #include "panels/UILayoutPanel.h"
@@ -725,7 +726,10 @@ public:
             renderer ? renderer->getContext() : nullptr,
             renderer ? renderer->getGameRenderTexture() : nullptr
         );
+        //==== LogPanel ====
+        m_logPanel.draw();
 
+        //==== AnimationEvent ====
         m_animEventPanel.draw(scene, m_hierarchy.getSelected());
 
         //==== SpriteEditor ====
@@ -796,6 +800,7 @@ private:
     Editor::ContentBrowserPanel m_contentBrowser;
     Editor::GameViewPanel m_gameView;
     Editor::LLMDebugPanel m_llmDebugPanel;
+    Editor::LogPanel m_logPanel;
     Editor::AnimationEventPanel m_animEventPanel;
     Editor::SpriteEditorPanel m_spriteEditorPanel;
     Editor::UILayoutPanel m_uiLayoutPanel;
