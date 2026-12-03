@@ -42,6 +42,7 @@ namespace Editor
 			changed |= ImGui::Checkbox(lbl, static_cast<bool*>(p));
 			break;
 		case FieldType::Int:
+			if (a.items) { changed |= ImGui::Combo(lbl, static_cast<int*>(p), a.items); break; }
 			changed |= ImGui::DragInt(lbl, static_cast<int*>(p), a.speed > 0 ? a.speed : 1.0f,
 				ranged ? (int)a.min : 0, ranged ? (int)a.max : 0);
 			break;
@@ -100,9 +101,10 @@ namespace Editor
 		{
 			if (ImGui::TreeNodeEx(TR(label.c_str()), ImGuiTreeNodeFlags_DefaultOpen))
 			{
-				for (uint32_t i = 0; i < f.count; ++i)
+				const std::size_t n = f.isVector ? f.vecSize(p) : f.count;
+				for (std::size_t i = 0; i < n; ++i)
 				{
-					void* elem = static_cast<char*>(p) + i * f.stride;
+					void* elem = f.isVector ? f.vecAt(p,i) : static_cast<char*>(p) + i * f.stride;
 					ImGui::PushID(static_cast<int>(i));
 					const std::string idx = "[" + std::to_string(i) + "]";
 					if (f.type == FieldType::Struct)
@@ -116,10 +118,20 @@ namespace Editor
 					else
 					{
 						FieldDesc e = f;
-						e.name = idx; e.isArray = false;
+						e.name = idx; e.isArray = false; e.isVector = false;
 						changed |= drawOneField(e, elem);
 					}
 					ImGui::PopID();
+				}
+				if (f.isVector)
+				{
+					if (ImGui::Button(TR("Add"))) { f.vecResize(p, n + 1); changed = true; }
+					ImGui::SameLine();
+					if (ImGui::Button(TR("Remove Last")) && n > (std::max<std::size_t>)(f.attr.minCount, 0))
+					{
+						f.vecResize(p, n - 1);
+						changed = true;
+					}
 				}
 				ImGui::TreePop();
 			}
@@ -128,6 +140,7 @@ namespace Editor
 
 		if (f.type == FieldType::Struct)
 		{
+			if (f.attr.flatten) return drawChildren(f, p);
 			if (ImGui::TreeNodeEx(TR(label.c_str()), ImGuiTreeNodeFlags_DefaultOpen))
 			{
 				changed |= drawChildren(f, p);
@@ -153,6 +166,7 @@ namespace Editor
 
 		for (auto& f : fields)
 		{
+			if (f.attr.hidden) continue;
 			if (!sameGroup(f.attr.group, openGroup))
 			{
 				if (openGroup && groupOpen) ImGui::TreePop();

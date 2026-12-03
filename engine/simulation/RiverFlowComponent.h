@@ -6,6 +6,7 @@
  * \date   November 2026
  *********************************************************************/
 #pragma once
+#include <FaluEngine/Prop.h>
 #include "RiverSolver.h"
 #include "RippleComponent.h" // SimStatsの使用
 #include <memory>
@@ -20,11 +21,11 @@ namespace FaluEngine
 	/// @brief 川の流れを再現するコンポーネント
 	struct FALU_SCENE_API RiverFlowComponent
 	{
-		bool simulate = true;
-		std::vector<glm::vec3> points = {
-			{0.0f,0.0f,-10.0f},{3.0f,0.0f,-3.0f},{-3.0f,0.0f,3.0f},{0.0f,0.0f,10.0f}
-		};
-		RiverParams params;
+		FALU_PROP(bool, simulate, true);
+		FALU_PROP_STRUCT(RiverParams, params, FieldAttr::Flatten());
+		FALU_PROP_VECTOR(glm::vec3, points, 
+			{ {0.0f,0.0f,-10.0f},{3.0f,0.0f,-3.0f},
+			{-3.0f,0.0f,3.0f} ,{0.0f,0.0f,10.0f} });
 
 		//=== ランタイムのみの情報 ====
 		RiverPath path;

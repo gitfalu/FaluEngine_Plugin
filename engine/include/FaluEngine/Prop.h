@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -33,14 +34,24 @@ namespace FaluEngine
 		bool readOnly = false;
 		const char* tooltip = nullptr;
 		const char* group = nullptr;
+		const char* items = nullptr;
+		bool hidden = false;
+		bool flatten = false;
+
+		uint32_t minCount = 0;
 
 		static FieldAttr Range(float mn, float mx, float spd = 0.0f) { FieldAttr a; a.min = mn; a.max = mx; a.speed = spd; return a; }
 		static FieldAttr Color() { FieldAttr a; a.color = true; return a; }
 		static FieldAttr ReadOnly() { FieldAttr a; a.readOnly = true; return a; }
 		static FieldAttr Group(const char* g) { FieldAttr a; a.group = g; return a; }
+		static FieldAttr Combo(const char* items) { FieldAttr a; a.items = items; return a; }
+		static FieldAttr Hidden() { FieldAttr a; a.hidden = true; return a; }
+		static FieldAttr Flatten() { FieldAttr a; a.flatten = true; return a; }
+		static FieldAttr MinCount(uint32_t n) { FieldAttr a; a.minCount = n; return a; }
 
 		FieldAttr Grouped(const char* g) const { FieldAttr a = *this; a.group = g; return a; }
 		FieldAttr Tip(const char* t)const { FieldAttr a = *this; a.tooltip = t; return a; }
+		FieldAttr WithCombo(const char* i) const { FieldAttr a = *this; a.items = i; return a; }
 	};
 
 	struct FieldDesc
@@ -53,6 +64,12 @@ namespace FaluEngine
 		bool isArray = false;
 		uint32_t count = 1;
 		std::size_t stride = 0;
+
+		bool isVector = false;
+		std::function<std::size_t(void*)> vecSize;
+		std::function<void* (void*, std::size_t)> vecAt;
+
+		std::function<void(void*, std::size_t)> vecResize;
 
 		std::vector<FieldDesc> children;
 	};
@@ -203,8 +220,57 @@ namespace FaluEngine
 		std::array<T, N> m_items{};
 	};
 
+	/// @brief 可変長配列保存用構造体
+	/// @tparam T 
 	template<typename T>
-	class PropStruct
+	class PropVector
+	{
+	public:
+		explicit PropVector(const char* name, std::initializer_list<T> init = {}, const FieldAttr& attr = {})
+		{
+			FieldDesc d;
+			d.name = name;
+			d.attr = attr;
+			d.isArray = true;
+			d.isVector = true;
+			d.stride = sizeof(T);
+			detail::fillElementInfo<T>(d);
+			d.vecSize = [](void* v) { return static_cast<std::vector<T>*>(v)->size(); };
+			d.vecAt = [](void* v, std::size_t i)->void* {return &(*static_cast<std::vector<T>*>(v))[i]; };
+			d.vecResize = [](void* v, std::size_t n)
+				{
+					auto& vec = *static_cast<std::vector<T>*>(v);
+					const T fill = vec.empty() ? T{} : vec.back();
+					vec.resize(n, fill);
+				};
+			PropCollector::notifyAggregate(std::move(d), this, sizeof(m_items));
+		}
+
+		std::vector<T>& get() { return m_items; }
+		const std::vector<T>& get() const { return m_items; }
+		operator std::vector<T>& () { return m_items; }
+		operator const std::vector<T>& () const { return m_items; }
+		std::vector<T>* operator->() { return &m_items; }
+		const std::vector<T>* operator->() const { return &m_items; }
+		T& operator[](std::size_t i) { return m_items[i]; }
+		const T& operator[](std::size_t i) const { return m_items[i]; }
+		std::size_t size() const { return m_items.size(); }
+		bool empty() const { return m_items.empty(); }
+		auto begin() { return m_items.begin(); }
+		auto end() { return m_items.end(); }
+		auto begin() const { return m_items.begin(); }
+		auto end() const { return m_items.end(); }
+		T& back() { return m_items.back(); }
+		const T& back() const { return m_items.back(); }
+		void push_back(const T& v) { m_items.push_back(v); }
+		void pop_back() { m_items.pop_back(); }
+		void clear() { m_items.clear(); }
+	private:
+		std::vector<T> m_items;
+	};
+
+	template<typename T>
+	class PropStruct : public T
 	{
 	public:
 		explicit PropStruct(const char* name, const FieldAttr& attr = {})
@@ -217,18 +283,12 @@ namespace FaluEngine
 			PropCollector::notifyAggregate(std::move(d), this, sizeof(T));
 		}
 
-		T& get() { return m_value; }
-		const T& get() const { return m_value; }
-		T* operator->() { return &m_value; }
-		const T* operator->() const { return &m_value; }
-		operator T& () { return m_value; }
-		operator const T& () const { return m_value; }
-	private:
-		T m_value{};
+		T& get() { return *this; }
+		const T& get() const { return *this; }
 	};
 }
 
 #define FALU_PROP(Type,Name, ...) ::FaluEngine::Prop<Type> Name{ #Name, __VA_ARGS__ }
 #define FALU_PROP_ARRAY(Type,Name,Count, ...) ::FaluEngine::PropArray<Type,Count> Name{ #Name, __VA_ARGS__ }
 #define FALU_PROP_STRUCT(Type,Name, ...) ::FaluEngine::PropStruct<Type> Name{ #Name, ##__VA_ARGS__ }
-
+#define FALU_PROP_VECTOR(Type,Name, ...) ::FaluEngine::PropVector<Type> Name{ #Name, ##__VA_ARGS__ }	

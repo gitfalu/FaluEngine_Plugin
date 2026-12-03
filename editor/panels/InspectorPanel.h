@@ -35,10 +35,6 @@ namespace Editor
 		/// @param scene アクティブシーン
 		/// @param entity 選択中エンティティ
 		void drawClothComponent(FaluEngine::Scene* scene, entt::entity entity);
-		/// @brief 風コンポーネントの編集項目画面
-		/// @param scene アクティブシーン
-		/// @param entity 選択中エンティティ
-		void drawWindComponent(FaluEngine::Scene* scene, entt::entity entity);
 		/// @brief 川コンポーネントの編集項目画面
 		/// @param scene 
 		/// @param entity 

@@ -243,14 +243,14 @@ namespace FaluEngine
 	{
 		void sanitize(ClothComponent& c)
 		{
-			c.resX = std::clamp(c.resX, 2u, 128u);
-			c.resY = std::clamp(c.resY, 2u, 128u);
-			c.width = (std::max)(c.width, 0.01f);
-			c.height = (std::max)(c.height, 0.01f);
-			c.pinMode = std::clamp(c.pinMode, 0, 2);
-			c.substeps = std::clamp(c.substeps, 1, 16);
-			c.iterations = std::clamp(c.iterations, 1, 32);
-			c.areaDensity = (std::max)(c.areaDensity, 0.001f);
+			c.resX = std::clamp<uint32_t>(c.resX, 2u, 128u);
+			c.resY = std::clamp<uint32_t>(c.resY, 2u, 128u);
+			c.width = (std::max<float>)(c.width, 0.01f);
+			c.height = (std::max<float>)(c.height, 0.01f);
+			c.pinMode = std::clamp<int>(c.pinMode, 0, 2);
+			c.substeps = std::clamp<int>(c.substeps, 1, 16);
+			c.iterations = std::clamp<int>(c.iterations, 1, 32);
+			c.areaDensity = (std::max<float>)(c.areaDensity, 0.001f);
 		}
 
 		void ensureClothBuilt(ClothComponent& c, MeshComponent& mesh, ID3D11Device* device,
@@ -267,7 +267,7 @@ namespace FaluEngine
 				c.builtPin == c.pinMode && c.builtDouble == c.doubleSided;
 			if (upToDate) return;
 
-			c.sim.build(c.resX, c.resY, c.width, c.height, static_cast<ClothPinMode>(c.pinMode), world);
+			c.sim.build(c.resX, c.resY, c.width, c.height, static_cast<ClothPinMode>(c.pinMode.get()), world);
 			const glm::mat4 inv = glm::inverse(world);
 
 			std::vector<Vertex> verts;
@@ -340,14 +340,14 @@ namespace FaluEngine
 				p.stiffness = c.stiffness; p.bendStiffness = c.bendStiffness;
 				p.damping = c.damping; p.gravity = c.gravity;
 				p.airDrag = c.airDrag; p.areaDensity = c.areaDensity;
-				p.thickness = c.thickness; p.groundEnabled = c.groundEnabed;
+				p.thickness = c.thickness; p.groundEnabled = c.groundEnabled;
 				p.groundY = c.groundY; p.friction = c.friction;
 
 				WindParams wind = g_wind;
 				wind.speed *= c.windInfluence;
 
 				c.sim.updatePins(world);
-				c.sim.step(cdt, p, wind, g_simTime, c.spheres, 4);
+				c.sim.step(cdt, p, wind, g_simTime, c.spheres.data(), 4);
 				c.time += cdt;
 			}
 			c.stats.stepMs = msSince(tStep);
@@ -375,19 +375,19 @@ namespace FaluEngine
 	{
 		void sanitize(RiverFlowComponent& r)
 		{
-			r.params.lengthSegments = std::clamp(r.params.lengthSegments, 2u, 1024u);
-			r.params.widthSegments = std::clamp(r.params.widthSegments, 1u, 64u);
-			r.params.width = (std::max)(r.params.width, 0.01f);
+			r.params.lengthSegments = std::clamp<uint32_t>(r.params.lengthSegments, 2u, 1024u);
+			r.params.widthSegments = std::clamp<uint32_t>(r.params.widthSegments, 1u, 64u);
+			r.params.width = (std::max<float>)(r.params.width, 0.01f);
 		}
 
 		void ensureRiverBuilt(RiverFlowComponent& r, MeshComponent& mesh, ID3D11Device* device)
 		{
 			sanitize(r);
 
-			if (!r.path.valid() || r.builtPoints != r.points)
+			if (!r.path.valid() || r.builtPoints != r.points.get())
 			{
-				r.path.build(r.points);
-				r.builtPoints = r.points;
+				r.path.build(r.points.get());
+				r.builtPoints = r.points.get();
 			}
 
 			const size_t expectVerts = static_cast<size_t>(r.params.lengthSegments + 1) *

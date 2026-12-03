@@ -6,6 +6,7 @@
  * \date   November 2026
  *********************************************************************/
 #pragma once
+#include <FaluEngine/Prop.h>
 #include "WindField.h"
 #include <FaluEngine/EngineExport.h>
 
@@ -14,7 +15,9 @@ namespace FaluEngine
 	/// @brief シーン全体に風を起こすコンポーネント
 	struct FALU_SCENE_API WindComponent
 	{
-		bool enabled = true;
-		WindParams params{ 0.0f,0.0f,4.0f,0.4f,0.3f,0.25f,0.35f };
+		FALU_PROP(bool, enabled, true);
+		FALU_PROP_STRUCT(WindParams, params, FieldAttr::Flatten());
+
+		WindComponent() { params.speed = 4.0f; }
 	};
 }

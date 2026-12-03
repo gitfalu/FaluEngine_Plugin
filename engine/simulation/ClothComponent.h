@@ -6,6 +6,7 @@
  * \date   November 2026
  *********************************************************************/
 #pragma once
+#include <FaluEngine/Prop.h>
 #include "ClothSolver.h"
 #include "RippleComponent.h"
 #include <memory>
@@ -20,30 +21,30 @@ namespace FaluEngine
 	struct FALU_SCENE_API ClothComponent
 	{
 		// 保存するデータ
-		bool simulate = true; 
-		uint32_t resX = 24; // 横の頂点数(2..128)
-		uint32_t resY = 24; // 横の頂点数(2..128)
-		float width = 2.0f;
-		float height = 2.0f;
-		int pinMode = 0; // ClothPinMode: 0= 上限 1=上端の画角 2=なし
-		bool doubleSided = true;
-		float uvTiling = 1.0f;
+		FALU_PROP(bool, simulate, true);
+		FALU_PROP(uint32_t, resX, 24, FieldAttr::Range(2, 120, 1.0f));
+		FALU_PROP(uint32_t, resY, 24, FieldAttr::Range(2, 120, 1.0f));
+		FALU_PROP(float, width, 2.0f, FieldAttr::Range(0.05f, 100.0f, 0.005f));
+		FALU_PROP(float, height, 2.0f, FieldAttr::Range(0.05f, 100.0f, 0.005f));
+		FALU_PROP(int, pinMode, 0, FieldAttr::Combo("Top Edge\0Top Corners\0None\0"));
+		FALU_PROP(bool, doubleSided, true);
+		FALU_PROP(float, uvTiling, 1.0f, FieldAttr::Range(0.0f, 50.0f, 0.05f));
 
-		int substeps = 4;
-		int iterations = 6;
-		float stiffness = 1.0f;
-		float bendStiffness = 0.3f;
-		float damping = 0.2f;
-		float gravity = 9.8f;
-		float airDrag = 0.25f;
-		float areaDensity = 0.5f;
-		float thickness = 0.02f;
-		float windInfluence = 1.0f; // 風の影響倍率
+		FALU_PROP(int, substeps, 4, FieldAttr::Range(1, 16, 0.2f).Grouped("Physics"));
+		FALU_PROP(float, iterations, 6, FieldAttr::Range(1, 32, 0.2f).Grouped("Physics"));
+		FALU_PROP(float, stiffness, 1.0f, FieldAttr::Range(0.0f, 1.0f, 0.005f).Grouped("Physics"));
+		FALU_PROP(float, bendStiffness, 0.3f, FieldAttr::Range(0.0f, 1.0f, 0.005f).Grouped("Physics"));
+		FALU_PROP(float, damping, 0.2f, FieldAttr::Range(0.0f, 10.0f, 0.01f).Grouped("Physics"));
+		FALU_PROP(float, gravity, 9.8f, FieldAttr::Range(0.0f, 50.0f, 0.1f).Grouped("Physics"));
+		FALU_PROP(float, airDrag, 0.25f, FieldAttr::Range(0.0f, 5.0f, 0.005f).Grouped("Physics"));
+		FALU_PROP(float, areaDensity, 0.5f, FieldAttr::Range(0.01f, 10.0f, 0.01f).Grouped("Physics"));
+		FALU_PROP(float, thickness, 0.02f, FieldAttr::Range(0.0f, 0.5f, 0.001f).Grouped("Physics"));
+		FALU_PROP(float, windInfluence, 1.0f, FieldAttr::Range(0.0f, 10.0f, 0.05f).Grouped("Physics"));
 
-		bool groundEnabed = false;
-		float groundY = 0.0f;
-		float friction = 0.5f;
-		ClothSphere spheres[4]; // ワールド空間の球コライダー
+		FALU_PROP(bool, groundEnabled, false,FieldAttr().Grouped("Collision"));
+		FALU_PROP(float, groundY, 0.0f,FieldAttr::Range(0.0f,0.0f,0.05f).Grouped("Collision"));
+		FALU_PROP(float, friction, 0.5f,FieldAttr::Range(0.0f,1.0f,0.005f).Grouped("Collision"));
+		FALU_PROP_ARRAY(ClothSphere, spheres, 4, nullptr, FieldAttr().Grouped("Collision"));
 
 		//=== ランタイムで使用する情報 =====
 		ClothSim sim;

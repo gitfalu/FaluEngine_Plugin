@@ -14,23 +14,45 @@ namespace FaluEngine
 		return (it != j.end() && it->is_number()) ? it->get<float>() : def;
 	}
 
+	template<int N>
+	static void readVec(const json& v, float* o)
+	{
+		static const char* keys[4] = { "x","y","z","w" };
+		if (v.is_array())
+		{
+			for (int i = 0; i < N && i < static_cast<int>(v.size()); ++i)
+				if (v[i].is_number()) o[i] = v[i].get<float>();
+		}
+		else if (v.is_object())
+		{
+			for (int i = 0; i < N; ++i) o[i] = jf(v, keys[i], o[i]);
+		}
+	}
+
+	/// @brief 登録したい情報をJsonにする
+	/// @param f 
+	/// @param p 
+	/// @return 
 	static json elementToJson(const FieldDesc& f, void* p)
 	{
 		switch (f.type)
 		{
-		case FieldType::Bool: return *static_cast<bool*>(p);
-		case FieldType::Int: return *static_cast<int*>(p);
-		case FieldType::UInt:return *static_cast<uint32_t*>(p);
-		case FieldType::Float: return *static_cast<float*>(p);
-		case FieldType::String: return *static_cast<std::string*>(p);
+		case FieldType::Bool:		return *static_cast<bool*>(p);
+		case FieldType::Int:		return *static_cast<int*>(p);
+		case FieldType::UInt:		return *static_cast<uint32_t*>(p);
+		case FieldType::Float:		return *static_cast<float*>(p);
+		case FieldType::String:		return *static_cast<std::string*>(p);
 		case FieldType::Vec2: {
-			auto& v = *static_cast<glm::vec2*>(p); return { {"x",v.x},{"y",v.y} };
+			auto& v = *static_cast<glm::vec2*>(p); 
+			return json::array({ v.x,v.y });
 		}
 		case FieldType::Vec3: {
-			auto& v = *static_cast<glm::vec3*>(p); return { {"x",v.x},{"y",v.y},{"z",v.z} };
+			auto& v = *static_cast<glm::vec3*>(p); 
+			return json::array({v.x,v.y,v.z});
 		}
 		case FieldType::Vec4: {
-			auto& v = *static_cast<glm::vec4*>(p); return { {"x",v.x},{"y",v.y},{"z",v.z},{"w",v.w}};
+			auto& v = *static_cast<glm::vec4*>(p); 
+			return json::array({ v.x,v.y,v.z,v.w});
 		}
 		case FieldType::Struct: {
 			json o = json::object(); propsToJson(f.children, p, o); return o;
@@ -39,24 +61,22 @@ namespace FaluEngine
 		return nullptr;
 	}
 
+	/// @brief キーがない型の整合性を保つための関数
+	/// @param f 
+	/// @param p 
+	/// @param v 
 	static void elementFromJson(const FieldDesc& f, void* p, const json& v)
 	{
 		switch (f.type)
 		{
-		case FieldType::Bool: if (v.is_boolean()) *static_cast<bool*>(p) = v.get<bool>(); break;
-		case FieldType::Int: if (v.is_number()) *static_cast<int*>(p) = v.get<int>(); break;
-		case FieldType::UInt: if (v.is_number()) *static_cast<uint32_t*>(p) = v.get<uint32_t>(); break;
-		case FieldType::Float: if (v.is_number()) *static_cast<float*>(p) = v.get<float>(); break;
-		case FieldType::String: if (v.is_string()) *static_cast<std::string*>(p) = v.get<std::string>(); break;
-		case FieldType::Vec2: if (v.is_object()) {
-			auto& o = *static_cast<glm::vec2*>(p); o.x = jf(v, "x", o.x); o.y = jf(v, "y", o.y);
-		} break;
-		case FieldType::Vec3: if (v.is_object()) {
-			auto& o = *static_cast<glm::vec3*>(p); o.x = jf(v, "x", o.x); o.y = jf(v, "y", o.y); o.z = jf(v, "z", o.z);
-		} break;
-		case FieldType::Vec4: if (v.is_object()) {
-			auto& o = *static_cast<glm::vec4*>(p); o.x = jf(v, "x", o.x); o.y = jf(v, "y", o.y); o.z = jf(v, "z", o.z); o.w = jf(v, "w", o.w);
-		} break;
+		case FieldType::Bool:	if (v.is_boolean())	*static_cast<bool*>(p) = v.get<bool>(); break;
+		case FieldType::Int:	if (v.is_number())	*static_cast<int*>(p) = v.get<int>(); break;
+		case FieldType::UInt:	if (v.is_number())	*static_cast<uint32_t*>(p) = v.get<uint32_t>(); break;
+		case FieldType::Float:	if (v.is_number())	*static_cast<float*>(p) = v.get<float>(); break;
+		case FieldType::String: if (v.is_string())	*static_cast<std::string*>(p) = v.get<std::string>(); break;
+		case FieldType::Vec2:	readVec<2>(v, &static_cast<glm::vec2*>(p)->x); break;
+		case FieldType::Vec3:	readVec<3>(v, &static_cast<glm::vec3*>(p)->x); break;
+		case FieldType::Vec4:	readVec<4>(v, &static_cast<glm::vec4*>(p)->x); break;
 		case FieldType::Struct: if (v.is_object()) propsFromJson(f.children, p, v); break;
 		}
 	}
@@ -67,11 +87,24 @@ namespace FaluEngine
 		for (auto& f : fields)
 		{
 			void* p = fieldPtr(f, base);
-			if (!f.isArray) { out[f.name] = elementToJson(f, p); continue; }
-			json arr = json::array();
-			for (uint32_t i = 0; i < f.count; ++i)
-				arr.push_back(elementToJson(f, static_cast<char*>(p) + i * f.stride));
-			out[f.name] = std::move(arr);
+			if (f.isVector)
+			{
+				json arr = json::array();
+				const size_t n = f.vecSize(p);
+				for (size_t i = 0; i < n; ++i) arr.push_back(elementToJson(f, f.vecAt(p, i)));
+				out[f.name] = std::move(arr);
+			}
+			else if (f.isArray)
+			{
+				json arr = json::array();
+				for (uint32_t i = 0; i < f.count; ++i)
+					arr.push_back(elementToJson(f, static_cast<char*>(p) + i * f.stride));
+				out[f.name] = std::move(arr);
+			}
+			else if (f.type == FieldType::Struct && f.attr.flatten)
+				propsToJson(f.children, p, out);
+			else
+				out[f.name] = elementToJson(f, p);
 		}
 	}
 
@@ -80,13 +113,33 @@ namespace FaluEngine
 		if (!in.is_object()) return;
 		for (auto& f : fields)
 		{
+			void* p = fieldPtr(f, base);
+			if (f.type == FieldType::Struct && f.attr.flatten && !f.isArray)
+			{
+				propsFromJson(f.children, p, in);
+				continue;
+			}
+
 			auto it = in.find(f.name);
 			if (it == in.end()) continue;
-			void* p = fieldPtr(f, base);
-			if (!f.isArray) { elementFromJson(f, p, *it); continue; }
-			if (!it->is_array()) continue;
-			for (uint32_t i = 0; i < f.count && i < it->size(); ++i)
-				elementFromJson(f, static_cast<char*>(p) + i * f.stride, (*it)[i]);
+			if (f.isVector)
+			{
+				if (!it->is_array()) continue;
+				f.vecResize(p, 0);
+				for (size_t i = 0; i < it->size(); ++i)
+				{
+					f.vecResize(p, i + 1);
+					elementFromJson(f, f.vecAt(p, i), (*it)[i]);
+				}
+			}
+			else if (f.isArray)
+			{
+				if (!it->is_array()) continue;
+				for (uint32_t i = 0; i < f.count && i < it->size(); ++i)
+					elementFromJson(f, static_cast<char*>(p) + i * f.stride, (*it)[i]);
+			}
+			else
+				elementFromJson(f, p, *it);
 		}
 	}
 
