@@ -12,6 +12,10 @@ namespace Editor
 		const Entry kEntries[] = 
 		{
 			{ "AO Map", "AOマップ", nullptr },
+			{ "Free Aspect", "フリーアスペクト", nullptr },
+			{ "9:16 (Portrait)", "9:16 (縦長)", nullptr },
+			{ "1080 x 1920 (Portrait)", "1080 x 1920 (縦長)", nullptr },
+			{ "Custom Resolution", "カスタム解像度", nullptr },
 			{ "Add Component", "コンポーネントを追加", nullptr },
 			{ "Albedo Color", "アルベドカラー", nullptr },
 			{ "Albedo Map", "アルベドマップ", nullptr },
