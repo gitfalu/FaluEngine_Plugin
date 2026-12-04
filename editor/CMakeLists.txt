@@ -6,6 +6,10 @@ add_library(FaluEditorModule SHARED
     panels/InspectorPanel.cpp
     panels/ComponentFieldUI.cpp
     panels/LogPanel.cpp
+    panels/BuildSettingsPanel.cpp
+    build/BuildSettings.cpp
+    build/BuildPipeline.cpp
+    build/PlatformUtil.cpp
     panels/SceneViewPanel.cpp
     panels/GameViewPanel.cpp
     panels/ContentBrowserPanel.cpp

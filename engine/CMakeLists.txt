@@ -172,6 +172,7 @@ falu_add_engine_module(FaluScene
         scene/Component.cpp
         scene/ComponentRegistry.cpp
         scene/PropJson.cpp
+        scene/GameConfig.cpp
         scene/Entity.cpp
         scene/Scene.cpp
         scene/SceneManager.cpp
@@ -204,6 +205,7 @@ falu_add_module_headers(FaluScene
             include/FaluEngine/Entity.h
             include/FaluEngine/Component.h
             include/FaluEngine/ComponentRegistry.h
+            include/FaluEngine/GameConfig.h
             include/FaluEngine/PropJson.h
             include/FaluEngine/ReplayRecorder.h
             include/FaluEngine/ActionEventLibrary.h

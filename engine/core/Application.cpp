@@ -51,6 +51,9 @@ bool Application::initWindow() {
     desc.title = m_config.title;
     desc.width = m_config.width;
     desc.height = m_config.height;
+    desc.borderless = m_config.borderless;
+    desc.resizable = m_config.resizable;
+    desc.centered = m_config.centered;
 
     if (!m_window->create(desc))
     {
@@ -83,11 +86,12 @@ bool Application::initRenderer() {
 #endif
     auto* renderer = static_cast<DX11Renderer*>(m_renderer.get());
 
-    if (!m_renderer->init(m_window->getNativeHandle(), m_config.width, m_config.height)) {
+    if (!m_renderer->init(m_window->getNativeHandle(), m_window->getWidth(),m_window->getHeight())) {
         LOG_ERROR("Failed to initialize renderer");
         return false;
     }
     setActiveRenderer(m_renderer.get());
+    renderer->setVSync(m_config.vsync);
 
     HWND hwnd = static_cast<HWND>(m_window->getNativeHandle());
     if (!m_imguiLayer.init(hwnd, renderer->getDevice(), renderer->getContext())) {

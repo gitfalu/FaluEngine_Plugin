@@ -192,6 +192,10 @@ public:
     /// @param height 新しい縦幅
     void onResize(uint32_t width, uint32_t height) override;
 
+    /// @brief 垂直同期の有効/無効化
+    /// @param enabled 
+    void setVSync(bool enabled) { m_vsync = enabled; }
+
     /// @brief アクティブのカメラ位置を取得する
     /// @return 現在アクティブのカメラの位置
     glm::vec3 getCameraPosition() const override;

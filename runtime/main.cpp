@@ -6,6 +6,7 @@
 #endif
 #include <Windows.h>
 #include "FaluEngine/Application.h"
+#include "FaluEngine/GameConfig.h"
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Entity.h"
 #include "FaluEngine/Component.h"
@@ -29,24 +30,25 @@
 #include <imgui.h>
 #endif
 
-static constexpr const char* kStartupScenePath = "assets/scenes/main.scene";
+/// @brief デフォルト起動シーン
+static std::string g_startupScene = "assets/scenes/main.scene";
 
 class GameScene : public FaluEngine::Scene {
 public:
     GameScene() : Scene("GameScene") {}
 
     void onEnter() override {
-        const auto scenePath = FaluEngine::PathResolver::resolve(kStartupScenePath);
+        const auto scenePath = FaluEngine::PathResolver::resolve(g_startupScene);
 
         FaluEngine::SceneSerializer serializer(*this);
 
         bool loaded = std::filesystem::exists(scenePath) && 
-            serializer.deserialize(kStartupScenePath);
+            serializer.deserialize(g_startupScene);
 
         if (!loaded)
         {
             LOG_ERROR("Failed to loaded startup scene: '{}'.",
-                kStartupScenePath);
+                g_startupScene);
 
             // fallback when SceneFile is not found / broken(continue startup to ready only camera)
             auto camEntity = createEntity("MainCamera");
@@ -59,12 +61,24 @@ public:
 
         FALU_ENGINE_LOG_INFO("GameScne entered ('{}') - {} entities", loaded ? scenePath.string() : "fallback", entityCount());
     }
-
 };
+
+static FaluEngine::AppConfig makeAppConfig(const FaluEngine::GameConfig& cfg)
+{
+    return FaluEngine::AppConfig{
+        .title = FaluEngine::PathResolver::toWide(cfg.windowTitle),
+        .width = cfg.width,
+        .height = cfg.height,
+        .vsync = cfg.vsync,
+        .borderless = cfg.windowMode == FaluEngine::WindowMode::Borderless,
+        .resizable = cfg.resizable,
+        .centered = true,
+    };
+}
 
 class RuntimeApp : public FaluEngine::Application {
 public:
-    RuntimeApp() : Application({.title = L"FaluEngine",.width = 1280,.height = 720}) {}
+    explicit RuntimeApp(const FaluEngine::GameConfig& cfg) : Application(makeAppConfig(cfg)) {}
 
     void onInit() override {
 #ifdef ENGINE_DEBUG
@@ -142,6 +156,17 @@ private:
 
 extern "C" __declspec(dllexport) int FaluRuntimeMain()
 {
-    RuntimeApp app;
+    FaluEngine::GameConfig config;
+    config.windowTitle = "FaluEngnie";
+    {
+        wchar_t exePath[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+        const auto configPath = std::filesystem::path(exePath).parent_path() / FaluEngine::GameConfig::kFileName;
+        if (std::filesystem::exists(configPath))
+            FaluEngine::GameConfig::load(configPath, config);
+    }
+    g_startupScene = config.startupScene;
+
+    RuntimeApp app(config);
     return app.run();
 }

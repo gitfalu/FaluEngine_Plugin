@@ -16,6 +16,9 @@ public:
         std::wstring title  = L"FaluEngine";
         uint32_t       width  = 1280;
         uint32_t       height = 720;
+        bool borderless = false; // 枠なし全画面
+        bool resizable = true;
+        bool centered = false; // 作業領域の中央に表示
     };
 
     virtual ~Window() = default;

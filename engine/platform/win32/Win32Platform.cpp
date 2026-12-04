@@ -24,14 +24,50 @@ bool Win32Window::create(const Desc& desc) {
     wc.lpszClassName = L"FaluEngineWnd";
     RegisterClassExW(&wc);
 
-    RECT rc = { 0, 0, static_cast<LONG>(m_width), static_cast<LONG>(m_height) };
-    AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
+    // リサイズやビルド設定の値に対応したウィンドウ設定
+    DWORD style = WS_OVERLAPPEDWINDOW;
+    if (!desc.resizable) style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
+
+    MONITORINFO mi = {};
+    mi.cbSize = sizeof(mi);
+    const HMONITOR monitor = MonitorFromPoint(POINT{ 0,0 }, MONITOR_DEFAULTTOPRIMARY);
+    const bool haveMonitor = GetMonitorInfoW(monitor, &mi) != 0;
+
+    int x = CW_USEDEFAULT, y = CW_USEDEFAULT, w = 0, h = 0;
+    if (desc.borderless && haveMonitor)
+    {
+        style = WS_POPUP;
+        x = mi.rcMonitor.left;
+        y = mi.rcMonitor.top;
+        w = mi.rcMonitor.right - mi.rcMonitor.left;
+        h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    }
+    else
+    {
+        RECT rc = { 0,0,static_cast<LONG>(desc.width),static_cast<LONG>(desc.height) };
+        AdjustWindowRect(&rc, style, FALSE);
+        w = rc.right - rc.left;
+        h = rc.bottom - rc.top;
+        if (haveMonitor)
+        {
+            const int workW = mi.rcWork.right - mi.rcWork.left;
+            const int workH = mi.rcWork.bottom - mi.rcWork.top;
+
+            // 画面に収まらない大きさは作業領域に合わせる
+            if (w > workW) w = workW;
+            if (h > workH) h = workH;
+            if (desc.centered)
+            {
+                x = mi.rcWork.left + (workW - w) / 2;
+                y = mi.rcWork.top + (workH - h) / 2;
+            }
+        }
+    }
 
     m_hwnd = CreateWindowExW(
         0, L"FaluEngineWnd", desc.title.c_str(),
-        WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, CW_USEDEFAULT,
-        rc.right - rc.left, rc.bottom - rc.top,
+        style,
+        x,y,w,h,
         nullptr, nullptr, hInstance, this
     );
 
@@ -42,7 +78,16 @@ bool Win32Window::create(const Desc& desc) {
 
     ShowWindow(m_hwnd, SW_SHOW);
     UpdateWindow(m_hwnd);
-    LOG_INFO("Win32Window created ({}x{})", m_width, m_height);
+
+    // 実際のクライアント領域サイズ
+    RECT client = {};
+    if (GetClientRect(m_hwnd, &client))
+    {
+        m_width = static_cast<uint32_t>(client.right - client.left);
+        m_height = static_cast<uint32_t>(client.bottom - client.top);
+    }
+
+    LOG_INFO("Win32Window created ({}x{}{})", m_width, m_height,desc.borderless ? ", borderless" : "");
     return true;
 }
 

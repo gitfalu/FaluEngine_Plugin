@@ -20,6 +20,9 @@ struct AppConfig {
     uint32_t       width  = 1280;
     uint32_t       height = 720;
     bool           vsync  = true;
+    bool borderless = false;
+    bool resizable = true;
+    bool centered = false;
 };
 
 // ゲーム / エディタはこのクラスを継承して各フックを実装する

@@ -29,6 +29,7 @@
 #include "panels/GameViewPanel.h"
 #include "panels/LLMDebugPanel.h"
 #include "panels/LogPanel.h"
+#include "panels/BuildSettingsPanel.h"
 #include "panels/AnimationEventPanel.h"
 #include "panels/SpriteEditorPanel.h"
 #include "panels/UILayoutPanel.h"
@@ -357,6 +358,17 @@ public:
                     FaluEngine::EditorStateManager::get().isEditing()))
                 {
                     m_requestSave = true;
+                }
+
+                ImGui::Separator();
+                //=== Build =====
+                if (ImGui::MenuItem(TR("Build Settings...")))
+                {
+                    m_buildPanel.open();
+                }
+                if (ImGui::MenuItem(TR("Build And Run"), nullptr, false, !m_buildPanel.isBuilding()))
+                {
+                    m_buildPanel.requestBuild(true);
                 }
 
                 ImGui::Separator();
@@ -729,6 +741,9 @@ public:
         //==== LogPanel ====
         m_logPanel.draw();
 
+        //==== BuildSettingsPanel ===
+        m_buildPanel.draw([this]() { return getSceneManager().isDirty(); });
+
         //==== AnimationEvent ====
         m_animEventPanel.draw(scene, m_hierarchy.getSelected());
 
@@ -801,6 +816,7 @@ private:
     Editor::GameViewPanel m_gameView;
     Editor::LLMDebugPanel m_llmDebugPanel;
     Editor::LogPanel m_logPanel;
+    Editor::BuildSettingsPanel m_buildPanel;
     Editor::AnimationEventPanel m_animEventPanel;
     Editor::SpriteEditorPanel m_spriteEditorPanel;
     Editor::UILayoutPanel m_uiLayoutPanel;
