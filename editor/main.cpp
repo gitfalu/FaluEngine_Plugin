@@ -318,6 +318,9 @@ public:
     }
     void onRender() override 
     {
+        // コンテキストが不整合にならないように毎フレーム現在のコンテキストを設定
+        ImGui::SetCurrentContext(static_cast<ImGuiContext*>(getImGuiLayer().getContext()));
+
         auto* renderer = static_cast<FaluEngine::DX11Renderer*>(getRenderer());
         auto* scene = getSceneManager().getActive();
 
@@ -782,6 +785,8 @@ public:
     {
         FaluEngine::HotReloadManager::get().shutdown();
         LOG_INFO("FaluEngine Editor shutdown");
+
+        ImGui::SetCurrentContext(nullptr);
     }
 
 private:

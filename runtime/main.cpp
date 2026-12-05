@@ -147,6 +147,7 @@ public:
     void onShutdown() override
     {
         LOG_INFO("FaluEngine Runtime shutdown");
+        ImGui::SetCurrentContext(nullptr);
     }
 
 private:

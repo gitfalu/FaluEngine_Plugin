@@ -150,6 +150,12 @@ namespace FaluEngine
 			created.push_back(SceneSerializer::entityFromJson(scene, ej, idMap,/*regenerateUuid*/ true));
 		SceneSerializer::restoreHierarchy(scene, entities, idMap);
 
+		if (created.empty() || !created.front().isValid())
+		{
+			LOG_ERROR("Prefab: failed to instantiate '{}'", assetPath);
+			return Entity{};
+		}
+
 		Entity root = created.front();
 		if (parent.isValid()) root.setParent(parent);
 		scene.registry().emplace_or_replace<PrefabInstanceComponent>(static_cast<entt::entity>(root)).prefabPath = assetPath;
@@ -258,7 +264,7 @@ namespace FaluEngine
 			static const std::string kInvalid = "<>:\"/\\|?*";
 			clean += (c < 0x20 || kInvalid.find(static_cast<char>(c)) != std::string::npos) ? '_' : static_cast<char>(c);
 		}
-		while (!clean.empty() && (clean.back() == ' ' || clean.back() == ' ')) clean.pop_back();
+		while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) clean.pop_back();
 		if (clean.empty()) clean = "Prefab";
 
 		auto make = [&](int n) {

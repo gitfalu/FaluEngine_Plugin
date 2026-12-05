@@ -419,7 +419,7 @@ namespace FaluEngine
 		auto& tagComp = entity.getComponent<TagComponent>();
 		tagComp.category = entityJson.value("category", "Untagged");
 
-		if (entityJson.contains("uuid"))
+		if (!regenerateUuid && entityJson.contains("uuid"))
 			entity.getComponent<IDComponent>().uuid = entityJson["uuid"].get<uint64_t>();
 
 		// TransformComponent
@@ -624,7 +624,8 @@ namespace FaluEngine
 
 		// RippleComponent
 		ComponentRegistry::get().deserializeEntity(scene, static_cast<entt::entity>(entity), entityJson);
-		return Entity();
+
+		return entity;
 	}
 	void SceneSerializer::restoreHierarchy(Scene& scene, const nlohmann::json& entities, const std::unordered_map<uint32_t, entt::entity>& idMap)
 	{
