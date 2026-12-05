@@ -4,6 +4,7 @@
 #include "asset/loaders/AnimationCache.h"
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Entity.h"
+#include "FaluEngine/Prefab.h"
 #include "FaluEngine/Component.h"
 #include "scene/SceneManager.h"
 #include "core/PathResolver.h"
@@ -14,6 +15,14 @@
 #include <cctype>
 
 namespace Editor{
+	static void instantiatePrefabAsset(const ContentEntry& entry, FaluEngine::Scene* scene)
+	{
+		if (!scene) return;
+		const std::string assetPath = FaluEngine::PathResolver::toAssetPath(entry.path);
+		if (FaluEngine::Prefab::instantiate(*scene, assetPath).isValid())
+			FaluEngine::SceneManager::get().markDirty();
+	}
+
 	void ContentBrowserPanel::init(const std::filesystem::path& rootPath)
 	{
 		const std::string pathUtf8 = FaluEngine::PathResolver::toUtf8(rootPath);
@@ -27,6 +36,12 @@ namespace Editor{
 	{
 		bool sceneChanged = false;
 		ImGui::Begin("Content Browser");
+
+		if (m_refreshRequested)
+		{
+			m_refreshRequested = false;
+			refresh();
+		}
 
 		{
 			std::vector<std::filesystem::path> crumbs;
@@ -327,6 +342,10 @@ namespace Editor{
 					FaluEngine::SceneManager::get().loadSceneFromFile(assetPath);
 					sceneChanged = true;
 				}
+				else if (entry.type == AssetType::Prefab)
+				{
+					instantiatePrefabAsset(entry, scene);
+				}
 				else if (entry.type == AssetType::SpriteSheet)
 					m_openSpriteRequest = FaluEngine::PathResolver::toAssetPath(entry.path);
 				else
@@ -372,6 +391,10 @@ namespace Editor{
 						const std::string assetPath = FaluEngine::PathResolver::toAssetPath(entry.path);
 						FaluEngine::SceneManager::get().loadSceneFromFile(assetPath);
 						sceneChanged = true;
+					}
+					else if (entry.type == AssetType::Prefab)
+					{
+						instantiatePrefabAsset(entry,scene);
 					}
 					else if (entry.type == AssetType::SpriteSheet)
 					{
@@ -444,6 +467,7 @@ namespace Editor{
 			return AssetType::NativeScript;
 		if (ext == ".fsprite") return AssetType::SpriteSheet;
 		if (ext == ".fanim2d") return AssetType::SpriteClip;
+		if (ext == ".prefab") return AssetType::Prefab;
 		return AssetType::Unknown;
 	}
 
@@ -461,6 +485,7 @@ namespace Editor{
 		case Editor::AssetType::NativeScript: return "[C++]";
 		case Editor::AssetType::SpriteSheet: return "[SPR]";
 		case Editor::AssetType::SpriteClip: return "[ANM]";
+		case Editor::AssetType::Prefab: return "[PFB]";
 		default: return "[   ]";
 		}
 	}
@@ -479,6 +504,7 @@ namespace Editor{
 		case Editor::AssetType::NativeScript: return { 0.5f,0.7f,1.0f,1.0f };
 		case Editor::AssetType::SpriteSheet: return { 1.0f,0.6f,0.8f,1.0f };
 		case Editor::AssetType::SpriteClip: return { 1.0f,0.8f,0.5f,1.0f };
+		case Editor::AssetType::Prefab: return { 0.45f,0.75f,1.0f,1.0f };
 		default: return { 0.7f,0.7f,0.7f,1.0f };
 		}
 

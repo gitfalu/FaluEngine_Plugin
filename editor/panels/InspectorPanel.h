@@ -4,6 +4,8 @@
 #include "FaluEngine/Scene.h"
 #include <imgui.h>
 #include <entt/entt.hpp>
+#include "../prefab/PrefabActions.h"
+#include <utility>
 #include <d3d11.h>
 #include <glm/gtc/quaternion.hpp>
 
@@ -20,6 +22,11 @@ namespace Editor
 	public:
 		void draw(FaluEngine::Scene* scene, entt::entity selected,ID3D11Device* device);
 
+		[[nodiscard]] PrefabActions::Request takePrefabRequest() { 
+			return std::exchange(m_prefabRequest, PrefabActions::Request{}); }
+
+	private:
+		PrefabActions::Request m_prefabRequest;
 	private:
 		void drawTransformComponent(FaluEngine::Scene* scene, entt::entity entity);
 		void drawMeshComponent(FaluEngine::Scene* scene, entt::entity entity);

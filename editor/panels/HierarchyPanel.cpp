@@ -2,6 +2,8 @@
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Entity.h"
 #include "FaluEngine/Component.h"
+#include "FaluEngine/Prefab.h"
+#include <filesystem>
 #include <FaluEngine/Localization.h>
 #include "scene/SceneManager.h"
 #include <imgui.h>
@@ -34,6 +36,22 @@ namespace Editor
 				scene->createEntity("New Entity");
 				FaluEngine::SceneManager::get().markDirty();
 			}
+
+			if (ImGui::BeginMenu(TR("Instantiate Prefab")))
+			{
+				const auto prefabs = FaluEngine::Prefab::listPrefabs();
+				if (prefabs.empty()) ImGui::TextDisabled("%s", TR("NO Prefabs in assets/prefabs"));
+				for (const auto& path : prefabs)
+				{
+					const std::string label = std::filesystem::path(path).stem().string();
+					if (ImGui::MenuItem(label.c_str()))
+					{
+						m_pendingPrefab = { PrefabActions::Kind::Instantiate,entt::null,entt::null,path };
+					}
+				}
+				ImGui::EndMenu();
+			}
+
 			ImGui::EndPopup();
 		}
 		
@@ -72,9 +90,22 @@ namespace Editor
 				e.removeParent();
 				FaluEngine::SceneManager::get().markDirty();
 			}
+			// ContentBrouwserからPrefabをドロップして生成する
+			if (const ImGuiPayload* assetPayload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
+			{
+				const std::string path = static_cast<const char*>(assetPayload->Data);
+				if (PrefabActions::isPrefabPath(path))
+					m_pendingPrefab = { PrefabActions::Kind::Instantiate,entt::null,entt::null,path };
+			}
 			ImGui::EndDragDropTarget();
 		}
-
+		// ツリーの描画が終わってからPrefab操作を実行
+		if (m_pendingPrefab.kind != PrefabActions::Kind::None)
+		{
+			const PrefabActions::Request req = std::move(m_pendingPrefab);
+			m_pendingPrefab = {};
+			m_selected = PrefabActions::execute(*scene, req, m_selected);
+		}
 
 		ImGui::End();
 	}
@@ -96,9 +127,14 @@ namespace Editor
 		if (m_selected == entity)
 			flags |= ImGuiTreeNodeFlags_Selected;
 
+		// Prefabのインスタンスのルートは青色で表示
+		const bool isPrefabRoot = scene->registry().all_of<FaluEngine::PrefabInstanceComponent>(entity);
+		if (isPrefabRoot) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.75f, 1.0f, 1.0f));
+
 		bool opened = ImGui::TreeNodeEx(
 			reinterpret_cast<void*>(static_cast<uint64_t>(entity)),
 			flags,"%s",tag.name.c_str());
+		if (isPrefabRoot) ImGui::PopStyleColor();
 
 		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
 			m_selected = entity;
@@ -128,6 +164,14 @@ namespace Editor
 					FaluEngine::SceneManager::get().markDirty();
 				}
 			}
+			// ContentBrowserからPrefabをドロップすると、このEntityの子として生成する
+			if (const ImGuiPayload* assetPayload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
+			{
+				const std::string path = static_cast<const char*>(assetPayload->Data);
+				if (PrefabActions::isPrefabPath(path))
+					m_pendingPrefab = { PrefabActions::Kind::Instantiate,entt::null,entity,path };
+			}
+
 			ImGui::EndDragDropTarget();
 		}
 
@@ -149,6 +193,22 @@ namespace Editor
 					e.removeParent();
 					FaluEngine::SceneManager::get().markDirty();
 				}
+			}
+
+			//=== Prefab ======
+			ImGui::Separator();
+			if (isPrefabRoot)
+			{
+				if (ImGui::MenuItem(TR("Apply to Prefab")))
+					m_pendingPrefab = { PrefabActions::Kind::Apply,entity,entt::null,{} };
+				if (ImGui::MenuItem(TR("Revert to Prefab")))
+					m_pendingPrefab = { PrefabActions::Kind::Revert,entity,entt::null,{} };
+				if (ImGui::MenuItem(TR("Unpack to Prefab")))
+					m_pendingPrefab = { PrefabActions::Kind::Unpack,entity,entt::null,{} };
+			}
+			else if (ImGui::MenuItem(TR("Create Prefab")))
+			{
+				m_pendingPrefab = { PrefabActions::Kind::Create,entity,entt::null,{} };
 			}
 
 			ImGui::Separator();

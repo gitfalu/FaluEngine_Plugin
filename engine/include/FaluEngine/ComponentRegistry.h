@@ -43,6 +43,7 @@ namespace FaluEngine
 
 		std::function<void(entt::registry&, entt::entity)> remove;
 		std::function<void(Scene&, entt::entity)> addFromMenu;
+		bool showInMenu = true; // AddComponentメニューに表示するか否か
 
 		std::function<void(void*, nlohmann::json&)> extraToJson;
 		std::function<void(void*, const nlohmann::json&)> extraFromJson;
@@ -114,6 +115,10 @@ namespace FaluEngine
 			m_desc.extraFromJson = [from](void* c, const nlohmann::json& j) { from(*static_cast<T*>(c),j); };
 			return *this;
 		}
+
+		/// @brief AddComponentメニューに出さないようにする
+		/// @return 
+		ComponentBuilder& hideFromMenu() { m_desc.showInMenu = false; return *this; }
 
 		template<typename... Req>
 		ComponentBuilder& requireComponents()

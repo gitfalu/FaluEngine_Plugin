@@ -652,6 +652,12 @@ public:
         // Inspector Render
         m_inspector.draw(scene, m_hierarchy.getSelected(),renderer->getDevice());
 
+        // InspectorのPrefabボタン
+        if (auto prefabReq = m_inspector.takePrefabRequest(); scene && prefabReq.kind != Editor::PrefabActions::Kind::None)
+            m_hierarchy.setSelected(Editor::PrefabActions::execute(*scene, prefabReq, m_hierarchy.getSelected()));
+        if (Editor::PrefabActions::consumeAssetsChanged())
+            m_contentBrowser.requestRefresh();
+
         m_sceneView.beginFrame();
 
         if (m_cameraCtrl)

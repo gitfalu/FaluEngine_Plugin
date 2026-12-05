@@ -1,5 +1,6 @@
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Entity.h"
+#include "FaluEngine/Prefab.h"
 #include "FaluEngine/PropJson.h"
 #include "FaluEngine/Component.h"
 #include "FaluEngine/Application.h"
@@ -269,6 +270,7 @@ void Scene::removeFromRootOrder(entt::entity e)
 {
     m_rootOrder.erase(std::remove(m_rootOrder.begin(), m_rootOrder.end(), e), m_rootOrder.end());
 }
+
 
 void Scene::updateWorldMatrices()
 {
@@ -711,6 +713,29 @@ void Scene::updateUIInteraction()
         }
     }
 }
+
+//===== Prefab =======
+
+void Scene::reorderRoot(entt::entity e, size_t index)
+{
+    auto it = std::find(m_rootOrder.begin(), m_rootOrder.end(), e);
+    if (it == m_rootOrder.end())return;
+    m_rootOrder.erase(it);
+    m_rootOrder.insert(m_rootOrder.begin() + (std::min)(index, m_rootOrder.size()), e);
+}
+
+
+Entity Scene::instantiatePrefab(const std::string& assetPath)
+{
+    return Prefab::instantiate(*this,assetPath);
+}
+
+Entity Scene::instantiatePrefab(const std::string& assetPath, Entity parent)
+{
+    return Prefab::instantiate(*this, assetPath, parent);
+}
+
+//=======================
 
 void Scene::sampleAnimationPoses()
 {

@@ -45,6 +45,18 @@ namespace FaluEngine {
         void addToRootOrder(entt::entity e);
         void removeFromRootOrder(entt::entity e);
         void clearRootOrder() { m_rootOrder.clear(); }
+        
+        /// @brief ルートの並び順の中で指定のエンティティを指定の順番に移動する
+        /// @param e 
+        /// @param index 
+        void reorderRoot(entt::entity e, size_t index);
+
+        //===== Prefab ======
+        /// @brief プレハブデータから階層を生成してルートエンティティを返す
+        /// @param assetPath 
+        /// @return 
+        Entity instantiatePrefab(const std::string& assetPath);
+        Entity instantiatePrefab(const std::string& assetPath, Entity parent);
 
         void sampleAnimationPoses();
 

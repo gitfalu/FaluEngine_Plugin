@@ -5,6 +5,7 @@
 #include "FaluEngine/Localization.h"
 #include "FaluEngine/ComponentRegistry.h"
 #include "ComponentFieldUI.h"
+#include "FaluEngine/Prefab.h"
 #include "FaluEngine/PropJson.h"
 #include "FaluEngine/NativeScriptRegistry.h"
 #include "scene/SceneManager.h"
@@ -59,6 +60,32 @@ namespace Editor
 		if (ImGui::InputText(TR("Category (Tag)"), catbuf, sizeof(catbuf)))
 			tag.category = catbuf;
 
+		//== Prefab ===
+		{
+			FaluEngine::Entity prefabEntity(selected, scene);
+			if (FaluEngine::Prefab::isInstanceRoot(prefabEntity))
+			{
+				ImGui::PushID("PrefabHeader");
+				ImGui::TextColored(ImVec4(0.45f, 0.75f, 1.0f, 1.0f), "%s: %s", TR("Prefab"),
+					FaluEngine::Prefab::getPath(prefabEntity).c_str());
+				if (ImGui::Button(TR("Apply")))
+					m_prefabRequest = { PrefabActions::Kind::Apply,selected,entt::null,{} };
+				ImGui::SameLine();
+				if (ImGui::Button(TR("Revert")))
+					m_prefabRequest = { PrefabActions::Kind::Revert,selected,entt::null,{} };
+
+				ImGui::SameLine();
+				if (ImGui::Button(TR("Unpack")))
+					m_prefabRequest = { PrefabActions::Kind::Unpack,selected,entt::null,{} };
+
+				ImGui::PopID();
+			}
+			else if (auto owner = FaluEngine::Prefab::findOwningRoot(prefabEntity); owner.isValid())
+			{
+				ImGui::TextDisabled("%s: %s", TR("Part of prefab"), FaluEngine::Prefab::getPath(owner).c_str());
+			}
+		}
+
 		ImGui::Separator();
 
 		drawTransformComponent(scene, selected);
@@ -92,7 +119,8 @@ namespace Editor
 			{
 				return t == entt::type_hash<FaluEngine::RippleComponent>::value()
 					|| t == entt::type_hash<FaluEngine::ClothComponent>::value()
-					|| t == entt::type_hash<FaluEngine::RiverFlowComponent>::value();
+					|| t == entt::type_hash<FaluEngine::RiverFlowComponent>::value()
+					|| t == entt::type_hash<FaluEngine::PrefabInstanceComponent>::value();
 			});
 
 		ImGui::Spacing();

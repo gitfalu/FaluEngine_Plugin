@@ -85,7 +85,7 @@ namespace FaluEngine
 				for (auto& child : rel.children)
 					visit(child);
 			}
-		};
+			};
 		for (auto rootOrd : m_scene.getRootOrder())
 		{
 			visit(rootOrd);
@@ -98,236 +98,7 @@ namespace FaluEngine
 
 		for (auto entity : orderedEntities)
 		{
-			json entityJson;
-			auto& tag = m_scene.registry().get<TagComponent>(entity);
-			entityJson["name"] = tag.name;
-			entityJson["category"] = tag.category;
-			entityJson["id"] = entityToId[entity];
-
-			if (m_scene.registry().all_of<IDComponent>(entity))
-				entityJson["uuid"] = m_scene.registry().get<IDComponent>(entity).uuid;
-
-			if (m_scene.registry().all_of<TransformComponent>(entity))
-			{
-				auto& t = m_scene.registry().get<TransformComponent>(entity);
-				entityJson["transform"] = {
-					{"position",vec3ToJson(t.position)},
-					{"rotation",quatToJson(t.rotation)},
-					{"rotationEuler",vec3ToJson(t.rotationEulerHint)},
-					{"scale",vec3ToJson(t.scale)}
-				};
-			}
-
-			if (m_scene.registry().all_of<MeshComponent>(entity))
-			{
-				auto& m = m_scene.registry().get<MeshComponent>(entity);
-				entityJson["mesh"] = {
-					{"meshPath",m.meshPath},
-					{"materialPath",m.materialPath},
-					{"visible",m.visible}
-				};
-			}
-
-			if (m_scene.registry().all_of<CameraComponent>(entity))
-			{
-				auto& cam = m_scene.registry().get<CameraComponent>(entity);
-				entityJson["camera"] = {
-					{"fovDeg",cam.camera.getFovDeg()},
-					{"nearClip",cam.camera.getNearClip()},
-					{"farClip",cam.camera.getFarClip()},
-					{"isPrimary",cam.isPrimary},
-					{"position",vec3ToJson(cam.camera.getPosition())},
-					{"yaw",cam.camera.getYaw()},
-					{"pitch",cam.camera.getPitch()}
-				};
-			}
-
-			if (m_scene.registry().all_of<RigidbodyComponent>(entity))
-			{
-				auto& rb = m_scene.registry().get<RigidbodyComponent>(entity);
-				entityJson["rigidbody"] = {
-					{"bodyType",static_cast<int>(rb.bodyType)},
-					{"shape",static_cast<int>(rb.shape)},
-					{"halfExtents",vec3ToJson(rb.halfExtents)},
-					{"radius",rb.radius},
-					{"height",rb.height},
-					{"mass",rb.mass},
-					{"restitution",rb.restitution},
-					{"friction",rb.friction},
-					{"useGravity",rb.useGravity}
-				};
-			}
-
-
-			//======= Script ==========
-			//== Lua =====
-			if (m_scene.registry().all_of<ScriptComponent>(entity))
-			{
-				auto& sc = m_scene.registry().get<ScriptComponent>(entity);
-				entityJson["script"] = {
-					{"scriptPath",sc.scriptPath}
-				};
-			}
-
-			//== Native(C++) =====
-			if (m_scene.registry().all_of<NativeScriptComponent>(entity))
-			{
-				auto& nsc = m_scene.registry().get<NativeScriptComponent>(entity);
-				entityJson["nativeScript"] = { {"scriptName",nsc.scriptName} };
-
-				if (!nsc.scriptFields.empty())
-				{
-					auto fj = json::parse(nsc.scriptFields, nullptr, false);
-					if (!fj.is_discarded()) entityJson["nativeScript"]["fields"] = std::move(fj);
-				}
-			}
-			// AnimatorComponent
-			if (m_scene.registry().all_of<AnimatorComponent>(entity))
-			{
-				auto& anim = m_scene.registry().get<AnimatorComponent>(entity);
-				entityJson["animator"] = {
-					{"currentClipName",anim.currentClipName},
-					{"playbackSpeed",anim.playbackSpeed},
-					{"playing",anim.playing},
-					{"loop",anim.loop},
-				};
-			}
-
-			//===== UI =======
-			// Canvas
-			if (m_scene.registry().all_of<CanvasComponent>(entity))
-			{
-				auto& canvas = m_scene.registry().get<CanvasComponent>(entity);
-				entityJson["canvas"] = {
-					{"renderMode",static_cast<int>(canvas.renderMode)},
-					{"referenceResolution",vec2ToJson(canvas.referenceResolution)},
-					{"sortOrder",canvas.sortOrder},
-					{"scaleMode",static_cast<int>(canvas.scaleMode)},
-					{"matchWidthOrHeight",canvas.matchWidthOrHeight},
-					{"enabled",canvas.enabled}
-				};
-			}
-
-			// RectTransform
-			if (m_scene.registry().all_of<RectTransformComponent>(entity))
-			{
-				auto& rt = m_scene.registry().get<RectTransformComponent>(entity);
-				entityJson["rectTransform"] = {
-					{"anchorMin",vec2ToJson(rt.anchorMin)},
-					{"anchorMax",vec2ToJson(rt.anchorMax)},
-					{"anchoredPos",vec2ToJson(rt.anchoredPos)},
-					{"sizeDelta",vec2ToJson(rt.sizeDelta)},
-					{"pivot",vec2ToJson(rt.pivot)},
-					{"rotation",rt.rotation},
-					{"scale",vec2ToJson(rt.scale)}
-				};
-			}
-
-			// Image
-			if (m_scene.registry().all_of<ImageComponent>(entity))
-			{
-				auto& img = m_scene.registry().get<ImageComponent>(entity);
-				entityJson["image"] = {
-					{"texturePath",img.texturePath},
-					{"color",vec4ToJson(img.color)},
-					{"uvRect",vec4ToJson(img.uvRect)},
-					{"pointFilter",img.pointFilter},
-					{"visible",img.visible}
-				};
-			}
-
-			// SpriteAnimator
-			if (m_scene.registry().all_of<SpriteAnimatorComponent>(entity))
-			{
-				auto& sa = m_scene.registry().get<SpriteAnimatorComponent>(entity);
-				entityJson["spriteAnimator"] = {
-					{"clipPath",sa.clipPath},
-					{"time",sa.time},
-					{"speed",sa.speed},
-					{"playing",sa.playing},
-					{"pixelPerfect",sa.pixelPerfect}
-				};
-			}
-
-			// Button
-			if (m_scene.registry().all_of<ButtonComponent>(entity))
-			{
-				auto& btn = m_scene.registry().get<ButtonComponent>(entity);
-				entityJson["button"] = {
-					{"interactable",btn.interactable},
-					{"normalColor",vec4ToJson(btn.normalColor)},
-					{"hoveredColor",vec4ToJson(btn.hoveredColor)},
-					{"pressedColor",vec4ToJson(btn.pressedColor)}
-				};
-			}
-
-			// LightComponent
-			if (m_scene.registry().all_of<LightComponent>(entity))
-			{
-				auto& lc = m_scene.registry().get<LightComponent>(entity);
-				entityJson["light"] = {
-					{"type",static_cast<int>(lc.type)},
-					{"color",vec3ToJson(lc.color)},
-					{"intensity",lc.intensity},
-					{"range",lc.range},
-					{"spotInner",lc.spotInner},
-					{"spotOuter",lc.spotOuter},
-					{"enable",lc.enable},
-					{"castShadow",lc.castShadow},
-					{"softShadow",lc.softShadow},
-					{"shadowBias",lc.shadowBias},
-					{"pcfRadius",lc.pcfRadius},
-				};
-			}
-
-			// SkySphere
-			if (m_scene.registry().all_of<SkySphereComponent>(entity))
-			{
-				auto& sky = m_scene.registry().get<SkySphereComponent>(entity);
-				entityJson["skySphere"] =
-				{
-					{"texturePath" , sky.texturePath},
-					{"topColor" , vec4ToJson(sky.topColor)},
-					{"horizonColor" , vec4ToJson(sky.horizonColor)},
-					{"bottomColor" , vec4ToJson(sky.bottomColor)},
-					{"exposure" , sky.exposure},
-					{"enabled" , sky.enabled},
-				};
-			}
-
-			// Terrain
-			if (m_scene.registry().all_of<TerrainComponent>(entity))
-			{
-				auto& terrain = m_scene.registry().get<TerrainComponent>(entity);
-				entityJson["terrain"] =
-				{
-					{"resolutionX",terrain.resolutionX},
-					{"resolutionZ",terrain.resolutionZ},
-					{"sizeX",terrain.sizeX},
-					{"sizeZ",terrain.sizeZ},
-					{"heightScale",terrain.heightScale},
-					{"noiseFrequency",terrain.noiseFrequency},
-					{"lacunarity",terrain.lacunarity},
-					{"persistence",terrain.persistence},
-					{"seed",terrain.seed},
-					{"heights",terrain.heights}
-				};
-			}
-
-			// Ripple(水面)：パラメータのみ保存
-			ComponentRegistry::get().serializeEntity(m_scene.registry(), entity, entityJson);
-
-			// RelationshipComponent
-			if (m_scene.registry().all_of<RelationshipComponent>(entity))
-			{
-				auto& rel = m_scene.registry().get<RelationshipComponent>(entity);
-				if (rel.parent != entt::null && entityToId.count(rel.parent))
-				{
-					entityJson["parent"] = entityToId[rel.parent];
-				}
-			}
-
-			root["entities"].push_back(entityJson);
+			root["entities"].push_back(entityToJson(m_scene, entity, entityToId));
 		}
 
 		auto fullPath = PathResolver::resolve(path);
@@ -336,7 +107,7 @@ namespace FaluEngine
 
 		std::ofstream file(fullPath);
 		if (!file.is_open()) {
-			LOG_ERROR("SceneSerializer: failed to open '{}' for writting",path);
+			LOG_ERROR("SceneSerailizer: failed to open '{}' for writting", path);
 			return false;
 		}
 
@@ -344,7 +115,8 @@ namespace FaluEngine
 		LOG_INFO("SceneSerializer: saved '{}' ({} entities)", path, orderedEntities.size());
 
 		return true;
-	}
+	}	
+		
 	bool SceneSerializer::deserialize(const std::string& path)
 	{
 		auto fullPath = PathResolver::resolve(path);
@@ -387,240 +159,13 @@ namespace FaluEngine
 		m_scene.clearRootOrder();
 
 		std::unordered_map<uint32_t, entt::entity> idMap;
-
 		// restoration
-		for (const auto& entityJson : root["entities"]) {
-			std::string name = entityJson.value("name", "Entity");
-			Entity entity = m_scene.createEntity(name);
-			uint32_t savedId = entityJson.value("id", 0u);
-			idMap[savedId] = static_cast<entt::entity>(entity);
-			
-			auto& tagComp = entity.getComponent<TagComponent>();
-			tagComp.category = entityJson.value("category", "Untagged");
-
-			if (entityJson.contains("uuid"))
-				entity.getComponent<IDComponent>().uuid = entityJson["uuid"].get<uint64_t>();
-
-			// TransformComponent
-			if (entityJson.contains("transform")) {
-				auto& t = entity.getComponent<TransformComponent>();
-				auto& tj = entityJson["transform"];
-				t.position = vec3FromJson(tj["position"]);
-				t.rotation = quatFromJson(tj["rotation"],t.rotation);
-				if (tj.contains("rotationEuler")) t.rotationEulerHint = vec3FromJson(tj["rotationEuler"]);
-				t.syncEulerHint();
-				t.scale = vec3FromJson(tj["scale"]);
-			}
-
-			// MeshComponent
-			if (entityJson.contains("mesh")) {
-				auto& mj = entityJson["mesh"];
-				auto& mesh = entity.addComponent<MeshComponent>();
-				mesh.meshPath = mj.value("meshPath", "");
-				mesh.materialPath = mj.value("materialPath", "");
-				mesh.visible = mj.value("visible", true);
-			}
-
-			// CameraComponent
-			if (entityJson.contains("camera")) {
-				auto& cj = entityJson["camera"];
-				auto& cam = entity.addComponent<CameraComponent>();
-				cam.isPrimary = cj.value("isPrimary", false);
-				cam.camera.setPerspective(
-					cj.value("fovDeg", 60.0f),
-					cam.camera.getAspectRatio(),
-					cj.value("nearClip", 0.1f),
-					cj.value("farClip", 1000.0f));
-				if (cj.contains("position")) {
-					cam.camera.setPosition(vec3FromJson(cj["position"]));
-					cam.camera.setYaw(cj.value("yaw", 90.0f));
-					cam.camera.setPitch(cj.value("pitch", 0.0f));
-				}
-			}
-
-			// RigidbodyComponent
-			if (entityJson.contains("rigidbody")) {
-				auto& rj = entityJson["rigidbody"];
-				auto& rb = entity.addComponent<RigidbodyComponent>();
-				rb.bodyType = static_cast<BodyType>(rj.value("bodyType",1));
-				rb.shape = static_cast<ColliderShape>(rj.value("shape", 0));
-				rb.halfExtents = vec3FromJson(rj["halfExtents"]);
-				rb.radius = rj.value("radius", 0.5f);
-				rb.height = rj.value("height", 1.0f);
-				rb.mass= rj.value("mass", 1.0f);
-				rb.restitution = rj.value("restitution", 0.3f);
-				rb.friction= rj.value("friction", 1.0f);
-				rb.useGravity= rj.value("useGravity", true);
-			}
-
-			//======= Script =========
-			//== Lua =====
-			if (entityJson.contains("script")) {
-				auto& sj = entityJson["script"];
-				auto& sc = entity.addComponent<ScriptComponent>();
-				sc.scriptPath = sj.value("scriptPath", "");
-			}
-
-			//== Native(C++) =====
-			if (entityJson.contains("nativeScript"))
-			{
-				auto& nj = entityJson["nativeScript"];
-				auto& nsc = entity.addComponent<NativeScriptComponent>();
-				nsc.bindByName(nj.value("scriptName", ""));
-				if (nj.contains("fields") && nj["fields"].is_object()) nsc.scriptFields = nj["fields"].dump();
-			}
-
-			// Animator
-			if (entityJson.contains("animator")) {
-				auto& aj = entityJson["animator"];
-				auto& anim = entity.addComponent<AnimatorComponent>();
-				anim.currentClipName = aj.value("currentClipName", "");
-				anim.playbackSpeed = aj.value("playbackSpeed", 1.0f);
-				anim.playing = aj.value("playing", true);
-				anim.loop = aj.value("loop", true);
-			}
-
-			//====== UI =======
-			// Canvas
-			if (entityJson.contains("canvas"))
-			{
-				auto& cj = entityJson["canvas"];
-				auto& canvas = entity.addComponent<CanvasComponent>();
-				canvas.renderMode = static_cast<CanvasRenderMode>(cj.value("renderMode",0));
-				canvas.referenceResolution = vec2FromJson(cj["referenceResolution"], { 1920.0f,1080.0f });
-				canvas.sortOrder = cj.value("sortOrder", 0);
-				canvas.scaleMode = static_cast<CanvasScaleMode>(cj.value("scaleMode", 0));
-				canvas.matchWidthOrHeight = cj.value("matchWidthOrHeight", 0.5f);
-				canvas.enabled = cj.value("enabled", true);
-			}
-
-			// RectTransform
-			if (entityJson.contains("rectTransform"))
-			{
-				auto& rj = entityJson["rectTransform"];
-				auto& rt = entity.addComponent<RectTransformComponent>();
-				rt.anchorMin = vec2FromJson(rj["anchorMin"], { 0.5f,0.5f });
-				rt.anchorMax = vec2FromJson(rj["anchorMax"], { 0.5f,0.5f });
-				rt.anchoredPos = vec2FromJson(rj["anchoredPos"], { 0.0f,0.0f });
-				rt.sizeDelta = vec2FromJson(rj["sizeDelta"], { 100.0f,100.0f });
-				rt.pivot = vec2FromJson(rj["pivot"], { 0.5f,0.5f });
-				rt.rotation = rj.value("rotation", 0.0f);
-				rt.scale = vec2FromJson(rj["scale"], { 1.0f,1.0f });
-			}
-
-			// Image
-			if (entityJson.contains("image"))
-			{
-				auto& ij = entityJson["image"];
-				auto& img = entity.addComponent<ImageComponent>();
-				img.texturePath = ij.value("texturePath", "");
-				img.color = vec4FromJson(ij["color"],{1.0f,1.0f,1.0f,1.0f});
-				img.uvRect = vec4FromJson(ij["uvRect"],{0.0f,0.0f,1.0f,1.0f});
-				img.pointFilter = ij.value("pointFilter", false);
-				img.visible = ij.value("visible", true);
-			}
-
-			// SpriteAnimator
-			if (entityJson.contains("spriteAnimator"))
-			{
-				auto& saj = entityJson["spriteAnimator"];
-				auto& sa = entity.addComponent<SpriteAnimatorComponent>();
-				sa.clipPath = saj.value("clipPath", "");
-				sa.time = saj.value("time",0.0f);
-				sa.speed = saj.value("speed", 1.0f);
-				sa.playing = saj.value("playing", false);
-				sa.pixelPerfect = saj.value("pixelPerfect", true);
-			}
-
-			// Button
-			if (entityJson.contains("button"))
-			{
-				auto& bj = entityJson["button"];
-				auto& btn = entity.addComponent<ButtonComponent>();
-				btn.interactable = bj.value("interactable", true);
-				btn.normalColor = vec4FromJson(bj["normalColor"]);
-				btn.hoveredColor = vec4FromJson(bj["hoveredColor"]);
-				btn.pressedColor = vec4FromJson(bj["pressedColor"]);
-			}
-			
-			// LightComponent
-			if (entityJson.contains("light")) {
-				auto& lj = entityJson["light"];
-				auto& lc = entity.addComponent<LightComponent>();
-				lc.type = static_cast<LightType>(lj.value("type", 0));
-				lc.color = vec3FromJson(lj["color"]);
-				lc.intensity = lj.value("intensity", 1.0f);
-				lc.range = lj.value("range", 10.0f);
-				lc.spotInner = lj.value("spotInner", 20.0f);
-				lc.spotOuter = lj.value("spotOuter", 30.0f);
-				lc.enable = lj.value("enable", true);
-				lc.castShadow = lj.value("castShadow", true);
-				lc.softShadow = lj.value("softShadow", true);
-				lc.shadowBias = lj.value("shadowBias", 0.005f);
-				lc.pcfRadius = lj.value("pcfRadius", 1.5f);
-			}
-
-			// SkySphereComponent
-			if (entityJson.contains("skySphere")) {
-				auto& sj = entityJson["skySphere"];
-				auto& sky = entity.addComponent<SkySphereComponent>();
-				sky.texturePath = sj.value("texturePath", "");
-				sky.topColor = vec4FromJson(sj["topColor"]);
-				sky.horizonColor = vec4FromJson(sj["horizonColor"]);
-				sky.bottomColor = vec4FromJson(sj["bottomColor"]);
-				sky.exposure = sj.value("exposure", 1.0f);
-				sky.enabled = sj.value("enabled", true);
-			}
-
-			// TerrainComponent
-			if (entityJson.contains("terrain"))
-			{
-				auto& tj = entityJson["terrain"];
-				auto& terrain = entity.addComponent<TerrainComponent>();
-				terrain.resolutionX = tj.value("resolutionX", 128u);
-				terrain.resolutionZ = tj.value("resolutionZ", 128u);
-				terrain.sizeX = tj.value("sizeX", 100.0f);
-				terrain.sizeZ = tj.value("sizeZ", 100.0f);
-				terrain.heightScale = tj.value("heightScale", 20.0f);
-				terrain.noiseFrequency = tj.value("noiseFrequency", 0.02f);
-				terrain.octaves = tj.value("octaves", 4);
-				terrain.lacunarity = tj.value("lacunarity", 2.0f);
-				terrain.persistence = tj.value("persistence", 0.5f);
-				terrain.seed = tj.value("seed", 1337u);
-
-				size_t expectedCount = static_cast<size_t>(terrain.vertexCountX()) * terrain.vertexCountZ();
-				if (tj.contains("heights") && tj["heights"].is_array() && tj["heights"].size() == expectedCount)
-				{
-					terrain.heights = tj["heights"].get<std::vector<float>>();
-					terrain.dirty = false;
-				}
-				else
-				{
-					LOG_WARN("SceneSerializer: terrain heights missing/size mismatch for '{}'. Will regenerate from noise.", name);
-					terrain.dirty = true;
-				}
-			}
-
-			// RippleComponent
-			ComponentRegistry::get().deserializeEntity(m_scene, static_cast<entt::entity>(entity), entityJson);
-		}
-
-		// 親子関係の復元
 		for (const auto& entityJson : root["entities"])
 		{
-			if (!entityJson.contains("parent")) continue;
-
-			uint32_t savedId = entityJson.value("id", 0u);
-			uint32_t savedParentId = entityJson.value("parent", 0u);
-
-			auto itChild = idMap.find(savedId);
-			auto itParent = idMap.find(savedParentId);
-			if (itChild == idMap.end() || itParent == idMap.end()) continue;
-
-			Entity child(itChild->second, &m_scene);
-			Entity parent(itParent->second, &m_scene);
-			child.setParent(parent);
+			entityFromJson(m_scene, entityJson, idMap,/*regenerateUuid*/ false);
 		}
+		// 親子関係の復元
+		restoreHierarchy(m_scene, root["entities"],idMap);
 		if (auto* renderer = static_cast<DX11Renderer*>(getActiveRenderer()))
 		{
 			rebuildAllPendingTerrains(m_scene, renderer->getDevice());
@@ -629,5 +174,474 @@ namespace FaluEngine
 		LOG_INFO("SceneSerializer: loaded '{}' ({} entities)", 
 			path, root["entities"].size());
 		return true;
+	}
+
+	nlohmann::json SceneSerializer::entityToJson(Scene& scene, entt::entity entity, std::unordered_map<entt::entity, uint32_t>& entityToId)
+	{
+		json entityJson;
+		auto& tag = scene.registry().get<TagComponent>(entity);
+		entityJson["name"] = tag.name;
+		entityJson["category"] = tag.category;
+		entityJson["id"] = entityToId[entity];
+
+		if (scene.registry().all_of<IDComponent>(entity))
+			entityJson["uuid"] = scene.registry().get<IDComponent>(entity).uuid;
+
+		if (scene.registry().all_of<TransformComponent>(entity))
+		{
+			auto& t = scene.registry().get<TransformComponent>(entity);
+			entityJson["transform"] = {
+				{"position",vec3ToJson(t.position)},
+				{"rotation",quatToJson(t.rotation)},
+				{"rotationEuler",vec3ToJson(t.rotationEulerHint)},
+				{"scale",vec3ToJson(t.scale)}
+			};
+		}
+
+		if (scene.registry().all_of<MeshComponent>(entity))
+		{
+			auto& m = scene.registry().get<MeshComponent>(entity);
+			entityJson["mesh"] = {
+				{"meshPath",m.meshPath},
+				{"materialPath",m.materialPath},
+				{"visible",m.visible}
+			};
+		}
+
+		if (scene.registry().all_of<CameraComponent>(entity))
+		{
+			auto& cam = scene.registry().get<CameraComponent>(entity);
+			entityJson["camera"] = {
+				{"fovDeg",cam.camera.getFovDeg()},
+				{"nearClip",cam.camera.getNearClip()},
+				{"farClip",cam.camera.getFarClip()},
+				{"isPrimary",cam.isPrimary},
+				{"position",vec3ToJson(cam.camera.getPosition())},
+				{"yaw",cam.camera.getYaw()},
+				{"pitch",cam.camera.getPitch()}
+			};
+		}
+
+		if (scene.registry().all_of<RigidbodyComponent>(entity))
+		{
+			auto& rb = scene.registry().get<RigidbodyComponent>(entity);
+			entityJson["rigidbody"] = {
+				{"bodyType",static_cast<int>(rb.bodyType)},
+				{"shape",static_cast<int>(rb.shape)},
+				{"halfExtents",vec3ToJson(rb.halfExtents)},
+				{"radius",rb.radius},
+				{"height",rb.height},
+				{"mass",rb.mass},
+				{"restitution",rb.restitution},
+				{"friction",rb.friction},
+				{"useGravity",rb.useGravity}
+			};
+		}
+
+
+		//======= Script ==========
+		//== Lua =====
+		if (scene.registry().all_of<ScriptComponent>(entity))
+		{
+			auto& sc = scene.registry().get<ScriptComponent>(entity);
+			entityJson["script"] = {
+				{"scriptPath",sc.scriptPath}
+			};
+		}
+
+		//== Native(C++) =====
+		if (scene.registry().all_of<NativeScriptComponent>(entity))
+		{
+			auto& nsc = scene.registry().get<NativeScriptComponent>(entity);
+			entityJson["nativeScript"] = { {"scriptName",nsc.scriptName} };
+
+			if (!nsc.scriptFields.empty())
+			{
+				auto fj = json::parse(nsc.scriptFields, nullptr, false);
+				if (!fj.is_discarded()) entityJson["nativeScript"]["fields"] = std::move(fj);
+			}
+		}
+		// AnimatorComponent
+		if (scene.registry().all_of<AnimatorComponent>(entity))
+		{
+			auto& anim = scene.registry().get<AnimatorComponent>(entity);
+			entityJson["animator"] = {
+				{"currentClipName",anim.currentClipName},
+				{"playbackSpeed",anim.playbackSpeed},
+				{"playing",anim.playing},
+				{"loop",anim.loop},
+			};
+		}
+
+		//===== UI =======
+		// Canvas
+		if (scene.registry().all_of<CanvasComponent>(entity))
+		{
+			auto& canvas = scene.registry().get<CanvasComponent>(entity);
+			entityJson["canvas"] = {
+				{"renderMode",static_cast<int>(canvas.renderMode)},
+				{"referenceResolution",vec2ToJson(canvas.referenceResolution)},
+				{"sortOrder",canvas.sortOrder},
+				{"scaleMode",static_cast<int>(canvas.scaleMode)},
+				{"matchWidthOrHeight",canvas.matchWidthOrHeight},
+				{"enabled",canvas.enabled}
+			};
+		}
+
+		// RectTransform
+		if (scene.registry().all_of<RectTransformComponent>(entity))
+		{
+			auto& rt = scene.registry().get<RectTransformComponent>(entity);
+			entityJson["rectTransform"] = {
+				{"anchorMin",vec2ToJson(rt.anchorMin)},
+				{"anchorMax",vec2ToJson(rt.anchorMax)},
+				{"anchoredPos",vec2ToJson(rt.anchoredPos)},
+				{"sizeDelta",vec2ToJson(rt.sizeDelta)},
+				{"pivot",vec2ToJson(rt.pivot)},
+				{"rotation",rt.rotation},
+				{"scale",vec2ToJson(rt.scale)}
+			};
+		}
+
+		// Image
+		if (scene.registry().all_of<ImageComponent>(entity))
+		{
+			auto& img = scene.registry().get<ImageComponent>(entity);
+			entityJson["image"] = {
+				{"texturePath",img.texturePath},
+				{"color",vec4ToJson(img.color)},
+				{"uvRect",vec4ToJson(img.uvRect)},
+				{"pointFilter",img.pointFilter},
+				{"visible",img.visible}
+			};
+		}
+
+		// SpriteAnimator
+		if (scene.registry().all_of<SpriteAnimatorComponent>(entity))
+		{
+			auto& sa = scene.registry().get<SpriteAnimatorComponent>(entity);
+			entityJson["spriteAnimator"] = {
+				{"clipPath",sa.clipPath},
+				{"time",sa.time},
+				{"speed",sa.speed},
+				{"playing",sa.playing},
+				{"pixelPerfect",sa.pixelPerfect}
+			};
+		}
+
+		// Button
+		if (scene.registry().all_of<ButtonComponent>(entity))
+		{
+			auto& btn = scene.registry().get<ButtonComponent>(entity);
+			entityJson["button"] = {
+				{"interactable",btn.interactable},
+				{"normalColor",vec4ToJson(btn.normalColor)},
+				{"hoveredColor",vec4ToJson(btn.hoveredColor)},
+				{"pressedColor",vec4ToJson(btn.pressedColor)}
+			};
+		}
+
+		// LightComponent
+		if (scene.registry().all_of<LightComponent>(entity))
+		{
+			auto& lc = scene.registry().get<LightComponent>(entity);
+			entityJson["light"] = {
+				{"type",static_cast<int>(lc.type)},
+				{"color",vec3ToJson(lc.color)},
+				{"intensity",lc.intensity},
+				{"range",lc.range},
+				{"spotInner",lc.spotInner},
+				{"spotOuter",lc.spotOuter},
+				{"enable",lc.enable},
+				{"castShadow",lc.castShadow},
+				{"softShadow",lc.softShadow},
+				{"shadowBias",lc.shadowBias},
+				{"pcfRadius",lc.pcfRadius},
+			};
+		}
+
+		// SkySphere
+		if (scene.registry().all_of<SkySphereComponent>(entity))
+		{
+			auto& sky = scene.registry().get<SkySphereComponent>(entity);
+			entityJson["skySphere"] =
+			{
+				{"texturePath" , sky.texturePath},
+				{"topColor" , vec4ToJson(sky.topColor)},
+				{"horizonColor" , vec4ToJson(sky.horizonColor)},
+				{"bottomColor" , vec4ToJson(sky.bottomColor)},
+				{"exposure" , sky.exposure},
+				{"enabled" , sky.enabled},
+			};
+		}
+
+		// Terrain
+		if (scene.registry().all_of<TerrainComponent>(entity))
+		{
+			auto& terrain = scene.registry().get<TerrainComponent>(entity);
+			entityJson["terrain"] =
+			{
+				{"resolutionX",terrain.resolutionX},
+				{"resolutionZ",terrain.resolutionZ},
+				{"sizeX",terrain.sizeX},
+				{"sizeZ",terrain.sizeZ},
+				{"heightScale",terrain.heightScale},
+				{"noiseFrequency",terrain.noiseFrequency},
+				{"lacunarity",terrain.lacunarity},
+				{"persistence",terrain.persistence},
+				{"seed",terrain.seed},
+				{"heights",terrain.heights}
+			};
+		}
+
+		// Ripple(水面)：パラメータのみ保存
+		ComponentRegistry::get().serializeEntity(scene.registry(), entity, entityJson);
+
+		// RelationshipComponent
+		if (scene.registry().all_of<RelationshipComponent>(entity))
+		{
+			auto& rel = scene.registry().get<RelationshipComponent>(entity);
+			if (rel.parent != entt::null && entityToId.count(rel.parent))
+			{
+				entityJson["parent"] = entityToId[rel.parent];
+			}
+		}
+
+		return entityJson;
+	}
+	Entity SceneSerializer::entityFromJson(Scene& scene, const nlohmann::json& entityJson, std::unordered_map<uint32_t, entt::entity>& idMap, bool regenerateUuid)
+	{
+		std::string name = entityJson.value("name", "Entity");
+		Entity entity = scene.createEntity(name);
+		uint32_t savedId = entityJson.value("id", 0u);
+		idMap[savedId] = static_cast<entt::entity>(entity);
+
+		auto& tagComp = entity.getComponent<TagComponent>();
+		tagComp.category = entityJson.value("category", "Untagged");
+
+		if (entityJson.contains("uuid"))
+			entity.getComponent<IDComponent>().uuid = entityJson["uuid"].get<uint64_t>();
+
+		// TransformComponent
+		if (entityJson.contains("transform")) {
+			auto& t = entity.getComponent<TransformComponent>();
+			auto& tj = entityJson["transform"];
+			t.position = vec3FromJson(tj["position"]);
+			t.rotation = quatFromJson(tj["rotation"], t.rotation);
+			if (tj.contains("rotationEuler")) t.rotationEulerHint = vec3FromJson(tj["rotationEuler"]);
+			t.syncEulerHint();
+			t.scale = vec3FromJson(tj["scale"]);
+		} 
+
+		// MeshComponent
+		if (entityJson.contains("mesh")) {
+			auto& mj = entityJson["mesh"];
+			auto& mesh = entity.addComponent<MeshComponent>();
+			mesh.meshPath = mj.value("meshPath", "");
+			mesh.materialPath = mj.value("materialPath", "");
+			mesh.visible = mj.value("visible", true);
+		}
+
+		// CameraComponent
+		if (entityJson.contains("camera")) {
+			auto& cj = entityJson["camera"];
+			auto& cam = entity.addComponent<CameraComponent>();
+			cam.isPrimary = cj.value("isPrimary", false);
+			cam.camera.setPerspective(
+				cj.value("fovDeg", 60.0f),
+				cam.camera.getAspectRatio(),
+				cj.value("nearClip", 0.1f),
+				cj.value("farClip", 1000.0f));
+			if (cj.contains("position")) {
+				cam.camera.setPosition(vec3FromJson(cj["position"]));
+				cam.camera.setYaw(cj.value("yaw", 90.0f));
+				cam.camera.setPitch(cj.value("pitch", 0.0f));
+			}
+		}
+
+		// RigidbodyComponent
+		if (entityJson.contains("rigidbody")) {
+			auto& rj = entityJson["rigidbody"];
+			auto& rb = entity.addComponent<RigidbodyComponent>();
+			rb.bodyType = static_cast<BodyType>(rj.value("bodyType", 1));
+			rb.shape = static_cast<ColliderShape>(rj.value("shape", 0));
+			rb.halfExtents = vec3FromJson(rj["halfExtents"]);
+			rb.radius = rj.value("radius", 0.5f);
+			rb.height = rj.value("height", 1.0f);
+			rb.mass = rj.value("mass", 1.0f);
+			rb.restitution = rj.value("restitution", 0.3f);
+			rb.friction = rj.value("friction", 1.0f);
+			rb.useGravity = rj.value("useGravity", true);
+		}
+
+		//======= Script =========
+		//== Lua =====
+		if (entityJson.contains("script")) {
+			auto& sj = entityJson["script"];
+			auto& sc = entity.addComponent<ScriptComponent>();
+			sc.scriptPath = sj.value("scriptPath", "");
+		}
+
+		//== Native(C++) =====
+		if (entityJson.contains("nativeScript"))
+		{
+			auto& nj = entityJson["nativeScript"];
+			auto& nsc = entity.addComponent<NativeScriptComponent>();
+			nsc.bindByName(nj.value("scriptName", ""));
+			if (nj.contains("fields") && nj["fields"].is_object()) nsc.scriptFields = nj["fields"].dump();
+		}
+
+		// Animator
+		if (entityJson.contains("animator")) {
+			auto& aj = entityJson["animator"];
+			auto& anim = entity.addComponent<AnimatorComponent>();
+			anim.currentClipName = aj.value("currentClipName", "");
+			anim.playbackSpeed = aj.value("playbackSpeed", 1.0f);
+			anim.playing = aj.value("playing", true);
+			anim.loop = aj.value("loop", true);
+		}
+
+		//====== UI =======
+		// Canvas
+		if (entityJson.contains("canvas"))
+		{
+			auto& cj = entityJson["canvas"];
+			auto& canvas = entity.addComponent<CanvasComponent>();
+			canvas.renderMode = static_cast<CanvasRenderMode>(cj.value("renderMode", 0));
+			canvas.referenceResolution = vec2FromJson(cj["referenceResolution"], { 1920.0f,1080.0f });
+			canvas.sortOrder = cj.value("sortOrder", 0);
+			canvas.scaleMode = static_cast<CanvasScaleMode>(cj.value("scaleMode", 0));
+			canvas.matchWidthOrHeight = cj.value("matchWidthOrHeight", 0.5f);
+			canvas.enabled = cj.value("enabled", true);
+		}
+
+		// RectTransform
+		if (entityJson.contains("rectTransform"))
+		{
+			auto& rj = entityJson["rectTransform"];
+			auto& rt = entity.addComponent<RectTransformComponent>();
+			rt.anchorMin = vec2FromJson(rj["anchorMin"], { 0.5f,0.5f });
+			rt.anchorMax = vec2FromJson(rj["anchorMax"], { 0.5f,0.5f });
+			rt.anchoredPos = vec2FromJson(rj["anchoredPos"], { 0.0f,0.0f });
+			rt.sizeDelta = vec2FromJson(rj["sizeDelta"], { 100.0f,100.0f });
+			rt.pivot = vec2FromJson(rj["pivot"], { 0.5f,0.5f });
+			rt.rotation = rj.value("rotation", 0.0f);
+			rt.scale = vec2FromJson(rj["scale"], { 1.0f,1.0f });
+		}
+
+		// Image
+		if (entityJson.contains("image"))
+		{
+			auto& ij = entityJson["image"];
+			auto& img = entity.addComponent<ImageComponent>();
+			img.texturePath = ij.value("texturePath", "");
+			img.color = vec4FromJson(ij["color"], { 1.0f,1.0f,1.0f,1.0f });
+			img.uvRect = vec4FromJson(ij["uvRect"], { 0.0f,0.0f,1.0f,1.0f });
+			img.pointFilter = ij.value("pointFilter", false);
+			img.visible = ij.value("visible", true);
+		}
+
+		// SpriteAnimator
+		if (entityJson.contains("spriteAnimator"))
+		{
+			auto& saj = entityJson["spriteAnimator"];
+			auto& sa = entity.addComponent<SpriteAnimatorComponent>();
+			sa.clipPath = saj.value("clipPath", "");
+			sa.time = saj.value("time", 0.0f);
+			sa.speed = saj.value("speed", 1.0f);
+			sa.playing = saj.value("playing", false);
+			sa.pixelPerfect = saj.value("pixelPerfect", true);
+		}
+
+		// Button
+		if (entityJson.contains("button"))
+		{
+			auto& bj = entityJson["button"];
+			auto& btn = entity.addComponent<ButtonComponent>();
+			btn.interactable = bj.value("interactable", true);
+			btn.normalColor = vec4FromJson(bj["normalColor"]);
+			btn.hoveredColor = vec4FromJson(bj["hoveredColor"]);
+			btn.pressedColor = vec4FromJson(bj["pressedColor"]);
+		}
+
+		// LightComponent
+		if (entityJson.contains("light")) {
+			auto& lj = entityJson["light"];
+			auto& lc = entity.addComponent<LightComponent>();
+			lc.type = static_cast<LightType>(lj.value("type", 0));
+			lc.color = vec3FromJson(lj["color"]);
+			lc.intensity = lj.value("intensity", 1.0f);
+			lc.range = lj.value("range", 10.0f);
+			lc.spotInner = lj.value("spotInner", 20.0f);
+			lc.spotOuter = lj.value("spotOuter", 30.0f);
+			lc.enable = lj.value("enable", true);
+			lc.castShadow = lj.value("castShadow", true);
+			lc.softShadow = lj.value("softShadow", true);
+			lc.shadowBias = lj.value("shadowBias", 0.005f);
+			lc.pcfRadius = lj.value("pcfRadius", 1.5f);
+		}
+
+		// SkySphereComponent
+		if (entityJson.contains("skySphere")) {
+			auto& sj = entityJson["skySphere"];
+			auto& sky = entity.addComponent<SkySphereComponent>();
+			sky.texturePath = sj.value("texturePath", "");
+			sky.topColor = vec4FromJson(sj["topColor"]);
+			sky.horizonColor = vec4FromJson(sj["horizonColor"]);
+			sky.bottomColor = vec4FromJson(sj["bottomColor"]);
+			sky.exposure = sj.value("exposure", 1.0f);
+			sky.enabled = sj.value("enabled", true);
+		}
+
+		// TerrainComponent
+		if (entityJson.contains("terrain"))
+		{
+			auto& tj = entityJson["terrain"];
+			auto& terrain = entity.addComponent<TerrainComponent>();
+			terrain.resolutionX = tj.value("resolutionX", 128u);
+			terrain.resolutionZ = tj.value("resolutionZ", 128u);
+			terrain.sizeX = tj.value("sizeX", 100.0f);
+			terrain.sizeZ = tj.value("sizeZ", 100.0f);
+			terrain.heightScale = tj.value("heightScale", 20.0f);
+			terrain.noiseFrequency = tj.value("noiseFrequency", 0.02f);
+			terrain.octaves = tj.value("octaves", 4);
+			terrain.lacunarity = tj.value("lacunarity", 2.0f);
+			terrain.persistence = tj.value("persistence", 0.5f);
+			terrain.seed = tj.value("seed", 1337u);
+
+			size_t expectedCount = static_cast<size_t>(terrain.vertexCountX()) * terrain.vertexCountZ();
+			if (tj.contains("heights") && tj["heights"].is_array() && tj["heights"].size() == expectedCount)
+			{
+				terrain.heights = tj["heights"].get<std::vector<float>>();
+				terrain.dirty = false;
+			}
+			else
+			{
+				LOG_WARN("SceneSerializer: terrain heights missing/size mismatch for '{}'. Will regenerate from noise.", name);
+				terrain.dirty = true;
+			}
+		}
+
+		// RippleComponent
+		ComponentRegistry::get().deserializeEntity(scene, static_cast<entt::entity>(entity), entityJson);
+		return Entity();
+	}
+	void SceneSerializer::restoreHierarchy(Scene& scene, const nlohmann::json& entities, const std::unordered_map<uint32_t, entt::entity>& idMap)
+	{
+		for (const auto& entityJson : entities)
+		{
+			if (!entityJson.contains("parent")) continue;
+
+			const uint32_t savedId = entityJson.value("id", 0u);
+			const uint32_t savedParentId = entityJson.value("parent", 0u);
+
+			auto itChild = idMap.find(savedId);
+			auto itParent = idMap.find(savedParentId);
+			if (itChild == idMap.end() || itParent == idMap.end()) continue;
+
+			Entity child(itChild->second, &scene);
+			Entity parent(itParent->second, &scene);
+			child.setParent(parent);
+		}
 	}
 }

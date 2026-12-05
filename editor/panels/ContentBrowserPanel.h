@@ -26,6 +26,7 @@ namespace Editor {
 		NativeScript, // .h/.hpp/.cpp
 		SpriteSheet, // .fsprite
 		SpriteClip, // .fanim2d
+		Prefab, // .prefab
 	};
 
 	struct ContentEntry {
@@ -43,6 +44,9 @@ namespace Editor {
 		[[nodiscard]] const std::string& getDraggedPath() const noexcept { return m_draggedPath; }
 		[[nodiscard]] AssetType getDraggedAssetType() const noexcept { return m_draggedType; }
 		void clearDragged() { m_draggedPath.clear(); }
+
+		/// @brief 次のフレームでフォルダの内容を読み直す
+		void requestRefresh() noexcept { m_refreshRequested = true; }
 
 		/// @brief ダブルクリックされた.fspriteのアセットパスを取り出す(無ければ空)。取り出すと消える
 		/// @return 
@@ -89,6 +93,7 @@ namespace Editor {
 
 		std::filesystem::path m_pendingNavigate;
 		bool m_hasPendingNavigate = false;
+		bool m_refreshRequested = false;
 
 		// C++ スクリプト作成ダイアログ
 		bool m_openScriptPopup = false;

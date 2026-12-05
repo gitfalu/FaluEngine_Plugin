@@ -256,7 +256,7 @@ namespace Editor
 		{
 			for (auto& d : ComponentRegistry::get().all())
 			{
-				if (d.has(reg, entity)) continue;
+				if (d.showInMenu || d.has(reg, entity)) continue;
 				if (lower(d.displayName).find(q) == std::string::npos &&
 					lower(d.category).find(q) == std::string::npos) continue;
 				if (ImGui::MenuItem(TR(d.displayName.c_str()))) { add(d); break; }
@@ -273,7 +273,7 @@ namespace Editor
 			if (!ImGui::BeginMenu(TR(cat.c_str()))) continue;
 			for (auto& d : ComponentRegistry::get().all())
 			{
-				if (d.category != cat || d.has(reg, entity)) continue;
+				if (!d.showInMenu || d.category != cat || d.has(reg, entity)) continue;
 				if (ImGui::MenuItem(TR(d.displayName.c_str()))) { add(d); break; }
 			}
 			ImGui::EndMenu();

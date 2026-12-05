@@ -1,6 +1,7 @@
 #pragma once 
 #include <imgui.h>
 #include <entt/entt.hpp>
+#include "../prefab/PrefabActions.h"
 
 namespace FaluEngine
 {
@@ -26,6 +27,8 @@ namespace Editor
 	private:
 
 		entt::entity m_selected = entt::null;
+		/// @brief プレハブ操作は描画の参照が無効にならないようにツリーの描画のあとにまとめて行う
+		PrefabActions::Request m_pendingPrefab;
 		char m_categoryFilter[128] = "";
 
 	};
