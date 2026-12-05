@@ -9,6 +9,7 @@
 #include <FaluEngine/EngineExport.h>
 #include <FaluEngine/Prop.h>
 #include <nlohmann/json_fwd.hpp>
+#include <unordered_map>
 #include <vector>
 
 
@@ -30,6 +31,14 @@ namespace FaluEngine
 	/// @param in 
 	/// @return 
 	FALU_SCENE_API void propsFromJson(const std::vector<FieldDesc>& fields, void* base, const nlohmann::json& in);
+
+	/// @brief Prop内のuuidを対応表をもとに付け替える
+	/// @param fields 
+	/// @param base 
+	/// @param uuidMap 
+	/// @return 
+	FALU_SCENE_API void remapEntityRefs(const std::vector<FieldDesc>& fields, void* base,
+		const std::unordered_map<uint64_t, uint64_t>& uuidMap);
 
 	/// @brief NativeScriptに保存していた情報をインスタンスに流す
 	/// @param nsc 

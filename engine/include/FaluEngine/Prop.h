@@ -13,6 +13,7 @@
 #include <glm/glm.hpp>
 #include <cstddef>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <new>
@@ -24,7 +25,55 @@
 namespace FaluEngine
 {
 	/// @brief 型を判別するために使用する列挙
-	enum class FieldType { Bool, Int, UInt, Float, Vec2, Vec3, Vec4, String, Struct };
+	enum class FieldType { Bool, Int, UInt, Float, Vec2, Vec3, Vec4, String, Struct,Asset,Entity };
+
+	/// @brief アセット参照の種類
+	enum class AssetKind { Any, Mesh, Texture, Material, Prefab, Scene, Audio, Script, Sprite, SpriteClip };
+
+	struct AssetRef
+	{
+		std::string path;
+		AssetRef() = default;
+		explicit AssetRef(std::string p) : path(std::move(p)) {}
+		[[nodiscard]] bool empty() const noexcept { return path.empty(); }
+	};
+
+	struct EntityRef
+	{
+		uint64_t uuid = 0;
+		[[nodiscard]] bool isSet() const noexcept { return uuid != 0; }
+	};
+
+	inline bool assetKindMatches(AssetKind kind, const std::string& path)
+	{
+		if (kind == AssetKind::Any) return false;
+		const auto dot = path.find_last_of('_');
+		if (dot == std::string::npos) return false;
+		std::string ext = path.substr(dot);
+		for (auto& c : ext)c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		switch (kind)
+		{
+		case FaluEngine::AssetKind::Mesh:
+			return ext == ".obj" || ext == ".fbx" || ext == ".gltf" || ext == ".glb";
+		case FaluEngine::AssetKind::Texture:
+			return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".dds" || ext == ".tga" || ext == ".bmp";
+		case FaluEngine::AssetKind::Material:
+			return ext == ".mat";
+		case FaluEngine::AssetKind::Prefab:
+			return ext == ".prefab";
+		case FaluEngine::AssetKind::Scene:
+			return ext == ".scene";
+		case FaluEngine::AssetKind::Audio:
+			return ext == ".wav";
+		case FaluEngine::AssetKind::Script:
+			return ext == ".lua";
+		case FaluEngine::AssetKind::Sprite:
+			return ext == ".fsprite";
+		case FaluEngine::AssetKind::SpriteClip:
+			return ext == ".fanim2d";
+		default: return true;
+		}
+	}
 
 	struct FieldAttr
 	{
@@ -39,6 +88,7 @@ namespace FaluEngine
 		bool flatten = false;
 
 		uint32_t minCount = 0;
+		AssetKind assetKind = AssetKind::Any;
 
 		static FieldAttr Range(float mn, float mx, float spd = 0.0f) { FieldAttr a; a.min = mn; a.max = mx; a.speed = spd; return a; }
 		static FieldAttr Color() { FieldAttr a; a.color = true; return a; }
@@ -48,6 +98,7 @@ namespace FaluEngine
 		static FieldAttr Hidden() { FieldAttr a; a.hidden = true; return a; }
 		static FieldAttr Flatten() { FieldAttr a; a.flatten = true; return a; }
 		static FieldAttr MinCount(uint32_t n) { FieldAttr a; a.minCount = n; return a; }
+		static FieldAttr Asset(AssetKind k) { FieldAttr a; a.assetKind = k; return a; }
 
 		FieldAttr Grouped(const char* g) const { FieldAttr a = *this; a.group = g; return a; }
 		FieldAttr Tip(const char* t)const { FieldAttr a = *this; a.tooltip = t; return a; }
@@ -108,6 +159,8 @@ namespace FaluEngine
 			else if constexpr (std::is_same_v<M, glm::vec3>)	return FieldType::Vec3;
 			else if constexpr (std::is_same_v<M, glm::vec4>)	return FieldType::Vec4;
 			else if constexpr (std::is_same_v<M, std::string>)	return FieldType::String;
+			else if constexpr (std::is_same_v<M, AssetRef>)		return FieldType::Asset;
+			else if constexpr (std::is_same_v<M, EntityRef>)		return FieldType::Entity;
 			else { static_assert(sizeof(M) == 0, "Prop<T>: 未対応"); return FieldType::Float; }
 		}
 	}
@@ -159,7 +212,8 @@ namespace FaluEngine
 		template<typename T> constexpr bool isScalarProp =
 			std::is_same_v<T, bool> || std::is_same_v<T, int> || std::is_same_v<T, uint32_t> ||
 			std::is_same_v<T, float> || std::is_same_v<T, glm::vec2> || std::is_same_v<T, glm::vec3> ||
-			std::is_same_v<T, glm::vec4> || std::is_same_v<T, std::string>;
+			std::is_same_v<T, glm::vec4> || std::is_same_v<T, std::string> ||
+			std::is_same_v<T, AssetRef> || std::is_same_v<T, EntityRef>;
 
 		template<typename T> FieldType elementFieldType()
 		{
@@ -227,6 +281,7 @@ namespace FaluEngine
 	{
 	public:
 		explicit PropVector(const char* name, std::initializer_list<T> init = {}, const FieldAttr& attr = {})
+			: m_items(init) // 規定値設定
 		{
 			FieldDesc d;
 			d.name = name;
@@ -292,3 +347,5 @@ namespace FaluEngine
 #define FALU_PROP_ARRAY(Type,Name,Count, ...) ::FaluEngine::PropArray<Type,Count> Name{ #Name, __VA_ARGS__ }
 #define FALU_PROP_STRUCT(Type,Name, ...) ::FaluEngine::PropStruct<Type> Name{ #Name, ##__VA_ARGS__ }
 #define FALU_PROP_VECTOR(Type,Name, ...) ::FaluEngine::PropVector<Type> Name{ #Name, ##__VA_ARGS__ }	
+#define FALU_PROP_ASSET(Name,Kind) ::FaluEngine::Prop<::FaluEngine::AssetRef> Name{#Name,::FaluEngine::AssetRef{},::FaluEngine::FieldAttr::Asset(Kind)}
+#define FALU_PROP_ENTITY(Name) ::FaluEngine::Prop<::FaluEngine::EntityRef> Name{#Name,::FaluEngine::EntityRef{}}

@@ -1,6 +1,9 @@
 ﻿#include "ComponentFieldUI.h"
 #include "FaluEngine/ComponentRegistry.h"
 #include "FaluEngine/Scene.h"
+#include "FaluEngine/Component.h"
+#include "FaluEngine/Entity.h"
+#include "core/PathResolver.h"
 #include "FaluEngine/Localization.h"
 #include "scene/SceneManager.h"
 #include "core/Logger.h"
@@ -8,6 +11,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
+#include <functional>
+#include <vector>
 #include <string>
 
 namespace Editor
@@ -25,6 +31,206 @@ namespace Editor
 			out += c;
 		}
 		return out;
+	}
+
+	//======= アセット/Entity参照欄
+	static Scene* g_fieldScene = nullptr;
+
+	static const char* assetKindName(AssetKind k)
+	{
+		switch (k)
+		{
+		case FaluEngine::AssetKind::Mesh: return "Mesh";
+		case FaluEngine::AssetKind::Texture: return "Texture";
+		case FaluEngine::AssetKind::Material: return "Material";
+		case FaluEngine::AssetKind::Prefab: return "Prefab";
+		case FaluEngine::AssetKind::Scene: return "Scene";
+		case FaluEngine::AssetKind::Audio: return "Audio";
+		case FaluEngine::AssetKind::Script: return "Script";
+		case FaluEngine::AssetKind::Sprite: return "Sprite";
+		case FaluEngine::AssetKind::SpriteClip: return "SpriteClip";
+		default: return "Asset";
+		}
+	}
+
+	struct RefRowResult { bool openPicker = false; bool cleared = false; };
+
+	static RefRowResult drawRefRow(const char* label, const std::string& shown, const std::string& tooltip, bool warn,
+		const char* payloadType, const std::function<bool(const ImGuiPayload*)>& acceptable,
+		const std::function<void(const ImGuiPayload*)>& onDrop, bool canClear)
+	{
+		RefRowResult r;
+		const ImGuiStyle& st = ImGui::GetStyle();
+		const float clearW = ImGui::GetFrameHeight();
+		const float fieldW = (std::max)(ImGui::CalcItemWidth() - clearW - st.ItemInnerSpacing.x, 20.0f);
+
+		if (warn) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.7f, 0.2f, 1.0f));
+		if (ImGui::Button((shown + "##field").c_str(), ImVec2(fieldW, 0.0f))) r.openPicker = true;
+		if (warn) ImGui::PopStyleColor();
+		const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
+		if (!tooltip.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip.c_str());
+
+		if (ImGui::BeginDragDropTarget())
+		{
+			const ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+			if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(payloadType, flags))
+			{
+				if (acceptable)
+				{
+					ImGui::GetWindowDrawList()->AddRect(rmin, rmax, IM_COL32(120, 200, 255, 255), 2.0f, 0, 2.0f);
+					if (pl->IsDelivery()) onDrop(pl);
+				}
+			}
+			ImGui::EndDragDropTarget();
+		}
+
+		ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
+		if (!canClear) ImGui::BeginDisabled();
+		if (ImGui::Button("x##Clear", ImVec2(clearW, 0.0f))) r.cleared = true;
+		if (!canClear) ImGui::EndDisabled();
+
+		ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
+		ImGui::TextUnformatted(label);
+		return r;
+	}
+
+	static std::string tolower(std::string s)
+	{
+		for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		return s;
+	}
+
+	static std::vector<std::string> scanAssets(AssetKind kind)
+	{
+		std::vector<std::string> out;
+		std::error_code ec;
+		const std::filesystem::path root = PathResolver::getAssetRoot();
+		if (!std::filesystem::exists(root, ec))return out;
+		for (std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec), end;
+			!ec && it != end; it.increment(ec))
+		{
+			if (!it->is_regular_file(ec)) continue;
+			const std::string assetPath = PathResolver::toAssetPath(it->path());
+			if (assetKindMatches(kind, assetPath)) out.push_back(assetPath);
+		}
+		std::sort(out.begin(), out.end());
+		return out;
+	}
+
+	static bool drawAssetField(const char* label, AssetKind kind, AssetRef& ref)
+	{
+		bool changed = false;
+		ImGui::PushID(label);
+
+		const bool has = !ref.path.empty();
+		const std::string shown = has ? std::filesystem::path(ref.path).filename().string()
+			: std::string(TR("(None)")) + " (" + assetKindName(kind) + ")";
+
+		auto r = drawRefRow(label, shown, has ? ref.path : std::string(), false, "ASSET_PATH",
+			[&](const ImGuiPayload* pl) {return assetKindMatches(kind, static_cast<const char*>(pl->Data)); },
+			[&](const ImGuiPayload* pl) {ref.path = static_cast<const char*>(pl->Data); changed = true; },
+			has);
+		if (r.cleared) { ref.path.clear(); changed = true; }
+
+		static std::vector<std::string> s_assets;
+		static char s_filter[128] = {};
+		if (r.openPicker)
+		{
+			s_assets = scanAssets(kind);
+			s_filter[0] = '\0';
+			ImGui::OpenPopup("##assetPicker");
+		}
+		if (ImGui::BeginPopup("##assetPicker"))
+		{
+			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(260.0f);
+			ImGui::InputTextWithHint("##filter", TR("Search..."), s_filter, sizeof(s_filter));
+			ImGui::Separator();
+			ImGui::BeginChild("##list", ImVec2(300.0f, 220.0f));
+			const std::string needle = tolower(s_filter);
+			for (const auto& path : s_assets)
+			{
+				if (!needle.empty() && tolower(path).find(needle) == std::string::npos)continue;
+				if (ImGui::Selectable(path.c_str(), path == ref.path))
+				{
+					ref.path = path;
+					changed = true;
+					ImGui::CloseCurrentPopup();
+				}
+			}
+			ImGui::EndChild();
+			ImGui::EndPopup();
+		}
+
+		ImGui::PopID();
+		return changed;
+	}
+
+	static bool drawEntityField(const char* label, EntityRef& ref)
+	{
+		bool changed = false;
+		ImGui::PushID(label);
+
+		Scene* scene = g_fieldScene;
+		std::string shown;
+		bool missing = false;
+		if (!ref.isSet()) shown = std::string(TR("(None)")) + " (Entity)";
+		else if (scene)
+		{
+			Entity e = scene->findEntityByUUID(ref.uuid);
+			if (e.isValid()) shown = scene->registry().get<TagComponent>(static_cast<entt::entity>(e)).name;
+			else { shown = TR("(Missing"); missing = true; }
+		}
+		else shown = "(Entity)";
+
+		auto r = drawRefRow(label, shown, ref.isSet() ? "uuid: " + std::to_string(ref.uuid) : std::string(), missing, "ENTITY_DRAG",
+			[&](const ImGuiPayload* pl) {
+				if (!scene || pl->DataSize != sizeof(entt::entity)) return false;
+				const entt::entity e = *static_cast<const entt::entity*>(pl->Data);
+				return scene->registry().valid(e) && scene->registry().all_of<IDComponent>(e);
+			},
+			[&](const ImGuiPayload* pl) {
+				const entt::entity e = *static_cast<const entt::entity*>(pl->Data);
+				ref.uuid = scene->registry().get<IDComponent>(e).uuid;
+				changed = true;
+			},
+			ref.isSet());
+		if (r.cleared) { ref.uuid = 0; changed = true; }
+
+		static char s_filter[128] = {};
+		if (r.openPicker && scene)
+		{
+			s_filter[0] = '\0';
+			ImGui::OpenPopup("##entityPicker");
+		}
+		if (scene && ImGui::BeginPopup("##entityPicker"))
+		{
+			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(260.0f);
+			ImGui::InputTextWithHint("##filter", TR("Search..."), s_filter, sizeof(s_filter));
+			ImGui::Separator();
+			ImGui::BeginChild("##list", ImVec2(300.0f, 220.0f));
+			const std::string needle = tolower(s_filter);
+			auto view = scene->registry().view<TagComponent, IDComponent>();
+			for (auto e : view)
+			{
+				const std::string& name = view.get<TagComponent>(e).name;
+				if (!needle.empty() && tolower(name).find(needle) == std::string::npos) continue;
+				const uint64_t uuid = view.get<IDComponent>(e).uuid;
+				ImGui::PushID(static_cast<int>(e));
+				if (ImGui::Selectable(name.c_str(), uuid == ref.uuid))
+				{
+					ref.uuid = uuid;
+					changed = true;
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::PopID();
+			}
+			ImGui::EndChild();
+			ImGui::EndPopup();
+		}
+		ImGui::PopID();
+		return changed;
 	}
 
 	static bool drawOneField(const FieldDesc& f, void* p)
@@ -52,7 +258,7 @@ namespace Editor
 			if (ImGui::DragInt(lbl, &v, a.speed > 0 ? a.speed : 1.0f,
 				ranged ? (int)a.min : 0, ranged ? (int)a.max : 0))
 			{
-				*static_cast<uint32_t*>(p) = static_cast<uint32_t>(std::max(v, 0));
+				*static_cast<uint32_t*>(p) = static_cast<uint32_t>((std::max)(v, 0));
 				changed = true;
 			}
 			break;
@@ -72,6 +278,12 @@ namespace Editor
 		case FieldType::Vec4:
 			changed |= a.color ? ImGui::ColorEdit4(lbl, static_cast<float*>(p))
 				: ImGui::DragFloat4(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f);
+			break;
+		case FieldType::Asset:
+			changed |= drawAssetField(lbl, a.assetKind, *static_cast<AssetRef*>(p));
+			break;
+		case FieldType::Entity:
+			changed |= drawEntityField(lbl, *static_cast<EntityRef*>(p));
 			break;
 		case FieldType::String:
 		{
@@ -152,6 +364,11 @@ namespace Editor
 	}
 
 	
+	void setFieldContext(FaluEngine::Scene* scene)
+	{
+		g_fieldScene = scene;
+	}
+
 	bool drawFields(const std::vector<FaluEngine::FieldDesc>& fields, void* base)
 	{
 		bool changed = false;

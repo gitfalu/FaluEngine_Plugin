@@ -31,6 +31,7 @@ namespace Editor
 	void InspectorPanel::draw(FaluEngine::Scene* scene, entt::entity selected,ID3D11Device* device)
 	{
 		ImGui::Begin("Inspector");
+		setFieldContext(scene);
 
 		if (!scene || selected == entt::null)
 		{

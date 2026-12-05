@@ -4,6 +4,7 @@
 #include <functional>
 #include <glm/glm.hpp>
 #include <FaluEngine/EngineExport.h>
+#include <FaluEngine/Prop.h>
 
 namespace FaluEngine {
 
@@ -40,6 +41,15 @@ namespace FaluEngine {
         }
         [[nodiscard]] Entity findEntityByName(const std::string& name);
 
+        /// @brief UUIDからエンティティを探す
+        /// @param uuid 
+        /// @return 
+        [[nodiscard]] Entity findEntityByUUID(uint64_t uuid);
+        /// @brief エンティティをInspectorで設定した参照から探す
+        /// @param ref 
+        /// @return 
+        [[nodiscard]] Entity findEntity(const EntityRef& ref);
+
         //===== UUID管理 ======
         const std::vector<entt::entity>& getRootOrder() const noexcept { return m_rootOrder; }
         void addToRootOrder(entt::entity e);
@@ -57,6 +67,9 @@ namespace FaluEngine {
         /// @return 
         Entity instantiatePrefab(const std::string& assetPath);
         Entity instantiatePrefab(const std::string& assetPath, Entity parent);
+
+        Entity instantiatePrefab(const AssetRef& prefab);
+        Entity instantiatePrefab(const AssetRef& prefab, Entity parent);
 
         void sampleAnimationPoses();
 

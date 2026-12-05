@@ -42,6 +42,8 @@ namespace FaluEngine
 		case FieldType::UInt:		return *static_cast<uint32_t*>(p);
 		case FieldType::Float:		return *static_cast<float*>(p);
 		case FieldType::String:		return *static_cast<std::string*>(p);
+		case FieldType::Asset:		return static_cast<AssetRef*>(p)->path;
+		case FieldType::Entity:		return static_cast<EntityRef*>(p)->uuid;
 		case FieldType::Vec2: {
 			auto& v = *static_cast<glm::vec2*>(p); 
 			return json::array({ v.x,v.y });
@@ -74,6 +76,8 @@ namespace FaluEngine
 		case FieldType::UInt:	if (v.is_number())	*static_cast<uint32_t*>(p) = v.get<uint32_t>(); break;
 		case FieldType::Float:	if (v.is_number())	*static_cast<float*>(p) = v.get<float>(); break;
 		case FieldType::String: if (v.is_string())	*static_cast<std::string*>(p) = v.get<std::string>(); break;
+		case FieldType::Asset:	if (v.is_string()) static_cast<AssetRef*>(p)->path = v.get<std::string>(); break;
+		case FieldType::Entity:	if (v.is_number_integer()) static_cast<EntityRef*>(p)->uuid = v.get<uint64_t>(); break;
 		case FieldType::Vec2:	readVec<2>(v, &static_cast<glm::vec2*>(p)->x); break;
 		case FieldType::Vec3:	readVec<3>(v, &static_cast<glm::vec3*>(p)->x); break;
 		case FieldType::Vec4:	readVec<4>(v, &static_cast<glm::vec4*>(p)->x); break;
@@ -140,6 +144,37 @@ namespace FaluEngine
 			}
 			else
 				elementFromJson(f, p, *it);
+		}
+	}
+
+	void remapEntityRefs(const std::vector<FieldDesc>& fields, void* base, const std::unordered_map<uint64_t, uint64_t>& uuidMap)
+	{
+		for (auto& f : fields)
+		{
+			if (f.type != FieldType::Entity && f.type != FieldType::Struct) continue;
+			void* p = fieldPtr(f, base);
+			auto remapOne = [&](void* elem)
+				{
+					if (f.type == FieldType::Entity)
+					{
+						auto& ref = *static_cast<EntityRef*>(elem);
+						if (auto it = uuidMap.find(ref.uuid); it != uuidMap.end()) ref.uuid = it->second;
+					}
+					else
+					{
+						remapEntityRefs(f.children, elem, uuidMap);
+					}
+				};
+			if (f.isVector)
+			{
+				const size_t n = f.vecSize(p);
+				for (size_t i = 0; i < n; ++i) remapOne(f.vecAt(p, i));
+			}
+			else if (f.isArray)
+			{
+				for (uint32_t i = 0; i < f.count; ++i) remapOne(static_cast<char*>(p) + i * f.stride);
+			}
+			else remapOne(p);
 		}
 	}
 

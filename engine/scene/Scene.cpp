@@ -258,6 +258,23 @@ Entity Scene::findEntityByName(const std::string& name)
     return Entity();
 }
 
+Entity Scene::findEntityByUUID(uint64_t uuid)
+{
+    if (uuid == 0)return Entity();
+    auto view = m_registry.view<IDComponent>();
+    for (auto entity : view)
+    {
+        if (view.get<IDComponent>(entity).uuid == uuid) return Entity(entity, this);
+    }
+
+    return Entity();
+}
+
+Entity Scene::findEntity(const EntityRef& ref)
+{
+    return findEntityByUUID(ref.uuid);
+}
+
 void Scene::addToRootOrder(entt::entity e)
 {
     if (std::find(m_rootOrder.begin(), m_rootOrder.end(), e) == m_rootOrder.end())
@@ -733,6 +750,17 @@ Entity Scene::instantiatePrefab(const std::string& assetPath)
 Entity Scene::instantiatePrefab(const std::string& assetPath, Entity parent)
 {
     return Prefab::instantiate(*this, assetPath, parent);
+}
+
+
+Entity Scene::instantiatePrefab(const AssetRef& prefab)
+{
+    return prefab.empty() ? Entity() : Prefab::instantiate(*this,prefab.path);
+}
+
+Entity Scene::instantiatePrefab(const AssetRef& prefab, Entity parent)
+{
+    return prefab.empty() ? Entity() : Prefab::instantiate(*this,prefab.path,parent);
 }
 
 //=======================

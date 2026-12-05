@@ -4,6 +4,8 @@
 #include "FaluEngine/Entity.h"
 #include "FaluEngine/Component.h"
 #include "FaluEngine/Application.h"
+#include "FaluEngine/NativeScriptRegistry.h"
+#include "FaluEngine/PropJson.h"
 #include "SceneSerializer.h"
 #include "terrain/TerrainFactory.h"
 #include "renderer/IRenderer.h"
@@ -96,6 +98,34 @@ namespace FaluEngine
 			return true;
 		}
 
+		void remapInstanceRefs(Scene& scene, const std::vector<Entity>& created,
+			const std::unordered_map<uint64_t, uint64_t>& uuidMap)
+		{
+			if (uuidMap.empty()) return;
+			auto& reg = scene.registry();
+			for (const Entity& ent : created)
+			{
+				const entt::entity e = ent;
+				for (auto& d : ComponentRegistry::get().all())
+				{
+					if (d.fields.empty() | !d.has(reg, e)) continue;
+					remapEntityRefs(d.fields, d.getRaw(reg, e), uuidMap);
+				}
+
+				auto* nsc = reg.try_get<NativeScriptComponent>(e);
+				if (nsc && !nsc->scriptFields.empty() && nsc->factory)
+				{
+					const auto& fields = NativeScriptRegistry::get().getFields(nsc->scriptName);
+					if (fields.empty())continue;
+					auto tmp = nsc->factory();
+					if (!tmp) continue;
+					loadScriptFields(*nsc, *tmp);
+					remapEntityRefs(fields, static_cast<void*>(tmp.get()), uuidMap);
+					storeScriptFields(*nsc, *tmp);
+				}
+			}
+		}
+
 		size_t siblingIndex(Scene & scene, entt::entity e)
 		{
 			auto& reg = scene.registry();
@@ -149,6 +179,17 @@ namespace FaluEngine
 		for (const auto& ej : entities)
 			created.push_back(SceneSerializer::entityFromJson(scene, ej, idMap,/*regenerateUuid*/ true));
 		SceneSerializer::restoreHierarchy(scene, entities, idMap);
+
+		{
+			std::unordered_map<uint64_t, uint64_t> uuidMap;
+			for (size_t i = 0; i < entities.size() && i < created.size(); ++i)
+			{
+				const uint64_t oldUuid = entities[i].value("uuid", static_cast<uint64_t>(0));
+				if (oldUuid != 0 && created[i].hasComponent<IDComponent>())
+					uuidMap[oldUuid] = created[i].getComponent<IDComponent>().uuid;
+			}
+			remapInstanceRefs(scene, created, uuidMap);
+		}
 
 		if (created.empty() || !created.front().isValid())
 		{

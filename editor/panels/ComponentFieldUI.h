@@ -16,6 +16,10 @@ namespace FaluEngine { class Scene; struct ComponentDesc; }
 
 namespace Editor
 {
+	/// @brief EntityRef欄が参照するシーンを設定する	
+	/// @param scene 
+	void setFieldContext(FaluEngine::Scene* scene);
+
 	/// @brief FALU_PROPの一覧からImGuiウィジェットを自動生成する
 	/// @param fields 
 	/// @param base 
