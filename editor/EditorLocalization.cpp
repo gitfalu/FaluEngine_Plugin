@@ -9,7 +9,7 @@ namespace Editor
 	{
 		using FaluEngine::Loc::Entry;
 
-		const Entry kEntries[] = 
+		const Entry kEntries[] =
 		{
 			{ "AO Map", "AOマップ", nullptr },
 			{ "Free Aspect", "フリーアスペクト", nullptr },
@@ -29,6 +29,7 @@ namespace Editor
 			{ "(None)", "(なし)", nullptr },
 			{ "(Missing)", "(見つかりません)", nullptr },
 			{ "Search...", "検索...", nullptr },
+			{ "Drop here to add","ここにドロップして追加",nullptr },
 			{ "Add Component", "コンポーネントを追加", nullptr },
 			{ "Albedo Color", "アルベドカラー", nullptr },
 			{ "Albedo Map", "アルベドマップ", nullptr },

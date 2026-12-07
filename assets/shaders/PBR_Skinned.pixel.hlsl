@@ -72,6 +72,7 @@ struct PSInput
     float3 normal : TEXCOORD2;
     float3 tangent : TEXCOORD3;
     float3 bitangent : TEXCOORD4;
+    float4 color : COLOR0;
 };
 
 //========= Cook-Torrance BRDF ============
@@ -163,6 +164,7 @@ float4 PS(PSInput pin) : SV_TARGET
     float4 albedo = albedoColor;
     if(useAlbedoMap != 0)
         albedo *= gAlbedoMap.Sample(gSampler, pin.uv);
+    albedo *= pin.color; // モデルがもつ頂点の色を適用
     
     // Calc PBR
     float metal = metallic;

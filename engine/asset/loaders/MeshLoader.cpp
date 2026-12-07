@@ -87,6 +87,81 @@ namespace FaluEngine {
         }
     }
 
+    namespace
+    {
+        struct MeshColorSource
+        {
+            glm::vec4 materialColor = { 1.0f,1.0f,1.0f,1.0f };
+            bool useVertexColors = false;
+        };
+
+        bool textureFileAvailable(const aiMaterial* mat, aiTextureType type, const std::filesystem::path& modelDir)
+        {
+            const unsigned count = mat->GetTextureCount(type);
+            for (unsigned i = 0; i < count; ++i)
+            {
+                aiString texPath;
+                if (mat->GetTexture(type, i, &texPath) != AI_SUCCESS)  continue;
+                const std::string name = texPath.C_Str();
+                if (name.empty()) continue;
+                if (name[0] == '*') return true;
+                std::error_code ec;
+                std::filesystem::path p = std::filesystem::path(std::filesystem::u8path(name));
+                if (std::filesystem::exists(modelDir / p, ec))return true;
+                if (std::filesystem::exists(modelDir / p.filename(), ec))return true;
+            }
+            return false;
+        }
+
+        MeshColorSource analyzeMeshColor(const aiScene* scene, const aiMesh* mesh, const std::filesystem::path& modelDir)
+        {
+            MeshColorSource src;
+
+            if (scene && mesh->mMaterialIndex < scene->mNumMaterials)
+            {
+                const aiMaterial* mat = scene->mMaterials[mesh->mMaterialIndex];
+
+                const bool hasColorTexture =
+                    textureFileAvailable(mat, aiTextureType_DIFFUSE, modelDir) ||
+                    textureFileAvailable(mat, aiTextureType_BASE_COLOR, modelDir);
+                if (!hasColorTexture)
+                {
+                    aiColor4D c;
+                    bool found = (mat->Get(AI_MATKEY_BASE_COLOR, c) == AI_SUCCESS);
+                    if (!found) found = (mat->Get(AI_MATKEY_COLOR_DIFFUSE, c) == AI_SUCCESS);
+                    if (found) src.materialColor = glm::vec4(c.r, c.g, c.b, 1.0f);
+                }
+            }
+
+            //== 頂点カラー =====
+            if (mesh->HasVertexColors(0))
+            {
+                for (uint32_t v = 0; v < mesh->mNumVertices; ++v)
+                {
+                    const aiColor4D& c = mesh->mColors[0][v];
+                    if (c.r > 0.001f || c.g > 0.001f || c.b > 0.001f)
+                    {
+                        src.useVertexColors = true;
+                        break;
+                    }
+                }
+            }
+            return src;
+        }
+
+        glm::vec4 bakedVertexColor(const MeshColorSource& src, const aiMesh* mesh,uint32_t v)
+        {
+            glm::vec4 c = src.materialColor;
+            if (src.useVertexColors)
+            {
+                const aiColor4D& vc = mesh->mColors[0][v];
+                c.r *= vc.r; c.g *= vc.g; c.b *= vc.b;
+            }
+            c.a = 1.0f;
+            return c;
+        }
+    }
+
 std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* device) {
     
     const auto fullPath = PathResolver::resolve(path);
@@ -141,18 +216,15 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
         if (anyBones)
             extractBoneWeights(mesh, asset->skeleton, boneWeightData);
 
+        const MeshColorSource colorSource = analyzeMeshColor(scene, mesh, fullPath.parent_path());
+
         for (uint32_t v = 0; v < mesh->mNumVertices; ++v) {
             glm::vec3 position = {
                 mesh->mVertices[v].x,
                 mesh->mVertices[v].y,
                 mesh->mVertices[v].z};
             //-Color
-            glm::vec4 color = mesh->HasVertexColors(0)
-                ? glm::vec4(mesh->mColors[0][v].r,
-                            mesh->mColors[0][v].g,
-                            mesh->mColors[0][v].b,
-                            mesh->mColors[0][v].a)
-            : glm::vec4( 0.9f,0.9f,0.9f,1.0f );
+            const glm::vec4 color = bakedVertexColor(colorSource, mesh, v);
             //- UV
             glm::vec2 uv = mesh->HasTextureCoords(0)
                 ? glm::vec2(mesh->mTextureCoords[0][v].x,

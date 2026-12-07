@@ -304,8 +304,194 @@ namespace Editor
 
 	static bool drawChildren(const FieldDesc& f, void* p) { return drawFields(f.children, p); }
 
+#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 18970
+	static constexpr ImGuiTreeNodeFlags kTreeAllowOverlap = ImGuiTreeNodeFlags_AllowOverlap;
+#else
+	static constexpr ImGuiTreeNodeFlags kTreeAllowOverlap = ImGuiTreeNodeFlags_AllowItemOverlap;
+#endif
+
+	namespace
+	{
+		struct ListDragPayload { void* list; int index; };
+	}
+
+	static bool drawListField(const FieldDesc& f, void* p)
+	{
+		bool changed = false;
+		const std::string label = prettify(f.name);
+		const ImGuiStyle& st = ImGui::GetStyle();
+		const float frameH = ImGui::GetFrameHeight();
+		const bool isRef = (f.type == FieldType::Asset || f.type == FieldType::Entity);
+		const std::size_t n = f.vecSize(p);
+		const std::size_t minCount = f.attr.minCount;
+
+		auto acceptAppend = [&](const ImVec2& rmin, const ImVec2& rmax)
+			{
+				if (!isRef || !ImGui::BeginDragDropTarget()) return;
+				const ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+				if (f.type == FieldType::Asset)
+				{
+					if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("ASSET_PATH", flags))
+					{
+						const char* path = static_cast<const char*>(pl->Data);
+						if (assetKindMatches(f.attr.assetKind, path))
+						{
+							ImGui::GetWindowDrawList()->AddRect(rmin, rmax, IM_COL32(120, 200, 255, 255), 2.0f, 0, 2.0f);
+							if (pl->IsDelivery())
+							{
+								f.vecAddDefault(p);
+								static_cast<AssetRef*>(f.vecAt(p, f.vecSize(p) - 1))->path = path;
+								changed = true;
+							}
+						}
+					}
+				}
+				else if (g_fieldScene)
+				{
+					if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("ENTITY_DRAG", flags))
+					{
+						const entt::entity e = pl->DataSize == sizeof(entt::entity) ? *static_cast<const entt::entity*>(pl->Data) : entt::null;
+						auto& reg = g_fieldScene->registry();
+						if (e != entt::null && reg.valid(e) && reg.all_of<IDComponent>(e))
+						{
+							ImGui::GetWindowDrawList()->AddRect(rmin, rmax, IM_COL32(120, 200, 255, 255), 2.0f, 0, 2.0f);
+							if (pl->IsDelivery())
+							{
+								f.vecAddDefault(p);
+								static_cast<EntityRef*>(f.vecAt(p, f.vecSize(p) - 1))->uuid = reg.get<IDComponent>(e).uuid;
+								changed = true;
+							}
+						}
+					}
+				}
+				ImGui::EndDragDropTarget();
+			};
+
+		//==== 見出し＋要素数 ======
+		ImGui::PushID(p);
+		const bool open = ImGui::TreeNodeEx(TR(label.c_str()), ImGuiTreeNodeFlags_DefaultOpen | kTreeAllowOverlap);
+		acceptAppend(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+
+		const float sizeW = 56.0f;
+		ImGui::SameLine(ImGui::GetContentRegionMax().x - sizeW);
+		int sz = static_cast<int>(n);
+		ImGui::SetNextItemWidth(sizeW);
+		if (ImGui::InputInt("##size", &sz, 0, 0))
+		{
+			const std::size_t target = static_cast<std::size_t>(std::clamp<int>(sz,static_cast<int>(minCount), 4096));
+			if (target > n)
+			{
+				for (std::size_t i = n; i < target; ++i)
+				{
+					if (isRef || n == 0) f.vecAddDefault(p); else f.vecResize(p, i + 1);
+				}
+			}
+			else if (target < n) f.vecResize(p, target);
+			changed = true;
+		}
+
+		if (open)
+		{
+			const std::size_t count = f.vecSize(p);
+			int removeAt = -1, moveFrom = -1, moveTo = -1;
+			const float gripW = frameH, removeW = frameH;
+
+			for (std::size_t i = 0; i < count; ++i)
+			{
+				void* elem = f.vecAt(p, i);
+				ImGui::PushID(static_cast<int>(i));
+
+				ImGui::Button("::##grip", ImVec2(gripW, 0.0f));
+				if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+				{
+					ListDragPayload drag{ p,static_cast<int>(i) };
+					ImGui::SetDragDropPayload("FALULIST_ELEM", &drag, sizeof(drag));
+					ImGui::Text("%s [%d]", label.c_str(), static_cast<int>(i));
+					ImGui::EndDragDropSource();
+				}
+				if (ImGui::BeginDragDropTarget())
+				{
+					if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("FALU_LIST_ELEM"))
+					{
+						const ListDragPayload drag = *static_cast<const ListDragPayload*>(pl->Data);
+						if (drag.list == p) { moveFrom = drag.index; moveTo = static_cast<int>(i); }
+					}
+					ImGui::EndDragDropTarget();
+				}
+				ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
+
+				// 要素本体の表示
+				const std::string idx = "[" + std::to_string(i) + "]";
+				if (f.type == FieldType::Struct)
+				{
+					const bool elemOpen = ImGui::TreeNodeEx(idx.c_str(), ImGuiTreeNodeFlags_DefaultOpen | kTreeAllowOverlap);
+					ImGui::SameLine(ImGui::GetContentRegionMax().x - removeW);
+					if (ImGui::Button("-##remove", ImVec2(removeW, 0.0f))) removeAt = static_cast<int>(i);
+					if (elemOpen)
+					{
+						changed |= drawChildren(f, elem);
+						ImGui::TreePop();
+					}
+				}
+				else
+				{
+					ImGui::PushItemWidth((std::max)(ImGui::CalcItemWidth() - gripW - removeW - st.ItemInnerSpacing.x * 2.0f, 40.0f));
+					FieldDesc e = f;
+					e.name = idx; e.isArray = false; e.isVector = false;
+					changed |= drawOneField(e, elem);
+					ImGui::PopItemWidth();
+					ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
+					if (ImGui::Button("-##remove", ImVec2(removeW, 0.0f))) removeAt = static_cast<int>(i);
+				}
+				ImGui::PopID();
+			}
+
+			//==== ドロップ追加 ====
+			const float btnW = frameH;
+			const float spacing = st.ItemInnerSpacing.x;
+			if (isRef)
+			{
+				const float zoneW = (std::max)(ImGui::GetContentRegionAvail().x - btnW * 2.0f, 40.0f);
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+				ImGui::Button(TR("Drop here to add"), ImVec2(zoneW, 0.0f));
+				ImGui::PopStyleColor();;
+				acceptAppend(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+				ImGui::SameLine(0.0f, spacing);
+			}
+			else
+			{
+				ImGui::SameLine(ImGui::GetContentRegionMax().x - btnW * 2.0f - spacing);
+			}
+			if (ImGui::Button("+##add", ImVec2(btnW, 0.0f)))
+			{
+				if (isRef || count == 0) f.vecAddDefault(p); else f.vecResize(p, count + 1);
+				changed = true;
+			}
+			ImGui::SameLine(0.0f, spacing);
+			if (count <= minCount) ImGui::BeginDisabled();
+			if (ImGui::Button("-##pop", ImVec2(btnW, 0.0f)) && count < minCount) { f.vecResize(p, count - 1); changed = true; }
+			if (count <= minCount) ImGui::EndDisabled();
+
+			if (moveFrom >= 0 && moveTo >= 0 && moveFrom != moveTo)
+			{
+				f.vecMove(p, static_cast<std::size_t>(moveFrom), static_cast<std::size_t>(moveTo));
+				changed = true;
+			}
+			else if (removeAt >= 0 && f.vecSize(p) > minCount)
+			{
+				f.vecErase(p, static_cast<std::size_t>(removeAt));
+				changed = true;
+			}
+			ImGui::TreePop();
+		}
+		ImGui::PopID();
+		return changed;
+	}
+
 	static bool drawField(const FieldDesc& f, void* p)
 	{
+		if (f.isVector) return drawListField(f, p);
+
 		bool changed = false;
 		const std::string label = prettify(f.name);
 

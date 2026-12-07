@@ -12,6 +12,7 @@
 #include <FaluEngine/EngineExport.h>
 #include <glm/glm.hpp>
 #include <cstddef>
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdint>
@@ -121,6 +122,9 @@ namespace FaluEngine
 		std::function<void* (void*, std::size_t)> vecAt;
 
 		std::function<void(void*, std::size_t)> vecResize;
+		std::function<void(void*, std::size_t)> vecErase;
+		std::function<void(void*, std::size_t, std::size_t)> vecMove;
+		std::function<void(void*)> vecAddDefault;
 
 		std::vector<FieldDesc> children;
 	};
@@ -298,6 +302,19 @@ namespace FaluEngine
 					const T fill = vec.empty() ? T{} : vec.back();
 					vec.resize(n, fill);
 				};
+			d.vecErase = [](void* v, std::size_t i)
+				{
+					auto& vec = *static_cast<std::vector<T>*>(v);
+					if (i < vec.size()) vec.erase(vec.begin() + static_cast<std::ptrdiff_t>(i));
+				};
+			d.vecMove = [](void* v, std::size_t from, std::size_t to)
+				{
+					auto& vec = *static_cast<std::vector<T>*>(v);
+					if (from >= vec.size() || to >= vec.size() || from == to) return;
+					if (from < to) std::rotate(vec.begin() + from, vec.begin() + from + 1, vec.begin() + to + 1);
+					else std::rotate(vec.begin() + to, vec.begin() + from, vec.begin() + from + 1);
+				};
+			d.vecAddDefault = [](void* v) { static_cast<std::vector<T>*>(v)->emplace_back(); };
 			PropCollector::notifyAggregate(std::move(d), this, sizeof(m_items));
 		}
 

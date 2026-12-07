@@ -579,11 +579,15 @@ namespace FaluEngine{
 	{
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
+		
+		// ImGui_ImplWin32_EnableDpiAwareness();
 
 		ImGuiIO& io = ImGui::GetIO();
 		io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 		io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+		io.ConfigFlags |= ImGuiConfigFlags_DpiEnableScaleFonts;
+		io.ConfigFlags |= ImGuiConfigFlags_DpiEnableScaleViewports;
 
 		ImGui::StyleColorsDark();
 
