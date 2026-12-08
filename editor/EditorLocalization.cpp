@@ -16,6 +16,8 @@ namespace Editor
 			{ "9:16 (Portrait)", "9:16 (縦長)", nullptr },
 			{ "1080 x 1920 (Portrait)", "1080 x 1920 (縦長)", nullptr },
 			{ "Custom Resolution", "カスタム解像度", nullptr },
+			{ "Grid","グリッド",nullptr},
+			{ "Helpers","ヘルパー" ,nullptr},
 			{ "Instantiate Prefab", "Prefabを生成", nullptr },
 			{ "No prefabs in assets/prefabs", "assets/prefabs にPrefabがありません", nullptr },
 			{ "Create Prefab", "Prefabを作成", nullptr },

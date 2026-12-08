@@ -312,9 +312,12 @@ public:
         }
 
         // Gizmo Shortcut
-        if (input.isKeyPressed(FaluEngine::Key::W)) m_sceneView.setMode(Editor::GizmoMode::Translate);
-        if (input.isKeyPressed(FaluEngine::Key::E)) m_sceneView.setMode(Editor::GizmoMode::Rotate);
-        if (input.isKeyPressed(FaluEngine::Key::R)) m_sceneView.setMode(Editor::GizmoMode::Scale);
+        if (m_sceneView.isFocused() && !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::GetIO().WantTextInput)
+        {
+            if (input.isKeyPressed(FaluEngine::Key::W)) m_sceneView.setMode(Editor::GizmoMode::Translate);
+            if (input.isKeyPressed(FaluEngine::Key::E)) m_sceneView.setMode(Editor::GizmoMode::Rotate);
+            if (input.isKeyPressed(FaluEngine::Key::R)) m_sceneView.setMode(Editor::GizmoMode::Scale);
+        }
     }
     void onRender() override 
     {
@@ -693,8 +696,21 @@ public:
         }
         // SceneViewRender
         m_sceneView.drawImage(renderer);
+        // Grid
+        m_sceneView.drawOverlays(scene, m_hierarchy.getSelected(),renderer);
         m_sceneView.drawGizmo(
             scene, m_hierarchy.getSelected(),renderer);
+        // オブジェクトのマウスピック
+        m_sceneView.handlePicking(scene, renderer);
+        {
+            entt::entity picked = entt::null;
+            if (m_sceneView.takePick(picked))
+            {
+                if (picked == entt::null) m_hierarchy.clearSelected();
+                else m_hierarchy.setSelected(picked);
+            }
+        }
+
         // sculpt
         if (m_sceneView.isFocused() && !ImGuizmo::IsUsing())
         {

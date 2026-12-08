@@ -6,6 +6,9 @@
 #include "FaluEngine/Localization.h"
 #include "scene/SceneManager.h"
 #include "tools/TerrainSculptTool.h"
+#include "../sceneview/SceneViewMath.h"
+#include "../sceneview/SceneViewOverlay.h"
+#include "../sceneview/SceneViewPicking.h"
 #include <imgui.h>
 #include <ImGuizmo.h>
 #include <glm/gtx/matrix_decompose.hpp>
@@ -50,6 +53,11 @@ namespace Editor
 		ImGui::SameLine();
 		if (ImGui::RadioButton("S", m_mode == GizmoMode::Scale))
 			m_mode = GizmoMode::Scale;
+
+		ImGui::SameLine(0.0f, 16.0f);
+		ImGui::Checkbox(TR("Grid"), &m_showGrid);
+		ImGui::SameLine();
+		ImGui::Checkbox(TR("Helpers"), &m_showHelpers);
 
 		ImGui::PopStyleVar();
 
@@ -140,9 +148,63 @@ namespace Editor
 
 			FaluEngine::SceneManager::get().markDirty();
 		}
+	}
 
-		
+	void SceneViewPanel::drawOverlays(FaluEngine::Scene* scene, entt::entity selected,FaluEngine::DX11Renderer* renderer)
+	{
+		if (!scene || !renderer) return;
 
+		SceneViewOverlay::Context ctx;
+		ctx.scene = scene;
+		ctx.drawList = ImGui::GetWindowDrawList();
+		ctx.viewProj = renderer->getProjection() * renderer->getView();
+		ctx.cameraPos = renderer->getCameraPosition();
+		ctx.imagePos = { m_imagePos.x,m_imagePos.y };
+		ctx.imageSize = { m_imageSize.x,m_imageSize.y };
+
+		ctx.drawList->PushClipRect(m_imagePos, { m_imagePos.x + m_imageSize.x,m_imagePos.y + m_imageSize.y }, true);
+		if (m_showGrid) SceneViewOverlay::drawGrid(ctx);
+		SceneViewOverlay::drawSelection(ctx, selected);
+		if (m_showHelpers) SceneViewOverlay::drawHelpers(ctx, selected);
+		ctx.drawList->PopClipRect();
+	}
+
+	void SceneViewPanel::handlePicking(FaluEngine::Scene* scene, FaluEngine::DX11Renderer* renderer)
+	{
+		if (!scene || !renderer)return;
+
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const bool inImage = mouse.x >= m_imagePos.x && mouse.x < m_imagePos.x + m_imageSize.x &&
+			mouse.y >= m_imagePos.y && mouse.y < m_imagePos.y + m_imageSize.y;
+
+		const bool toolBusy = ImGuizmo::IsUsing() || ImGuizmo::IsOver() ||
+			Editor::TerrainSculptTool::get().enabled ||
+			ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
+			ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+
+		if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) 
+		{
+			m_clickPending = inImage && ImGui::IsWindowHovered() && !toolBusy;
+			m_clickStart = mouse;
+		}
+
+		// ドラッグではなくクリックの時だけ選択を行う
+		if (m_clickPending && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+		{
+			m_clickPending = false;
+			const float dx = mouse.x - m_clickStart.x, dy = mouse.y - m_clickStart.y;
+			if (dx * dx + dy * dy <= 16.0f && inImage && !toolBusy)
+			{
+				SceneViewMath::Ray ray;
+				if (SceneViewMath::screenToRay(mouse.x - m_imagePos.x, mouse.y - m_imagePos.y,
+					m_imageSize.x, m_imageSize.y, renderer->getView(), renderer->getProjection(),
+					renderer->getCameraPosition(), ray))
+				{
+					m_picked = pickEntity(*scene, ray).entity;
+					m_hasPick = true;
+				}
+			}
+		}
 	}
 
 	void SceneViewPanel::drawTerrainBrush(FaluEngine::DX11Renderer* renderer)
@@ -157,14 +219,11 @@ namespace Editor
 
 		auto worldToScreen = [&](const glm::vec3& worldPos, ImVec2& outScreen) -> bool
 			{
-				glm::vec4 clip = viewProj * glm::vec4(worldPos, 1.0f);
-				if (clip.w <= 0.0001f) return false;
-				glm::vec3 ndc = glm::vec3(clip) / clip.w;
-				outScreen =
-				{
-					m_imagePos.x + (ndc.x * 0.5f + 0.5f) * m_imageSize.x,
-					m_imagePos.y + (1.0f - (ndc.x * 0.5f + 0.5f)) * m_imageSize.y
-				};
+				glm::vec2 s;
+				if (!SceneViewMath::worldToScreen(worldPos, viewProj, 
+					{ m_imagePos.x,m_imagePos.y }, { m_imageSize.x,m_imageSize.y }, s))
+					return false;
+				outScreen = { s.x,s.y };
 				return true;
 			};
 

@@ -27,6 +27,26 @@ namespace Editor
 		void drawGizmo(FaluEngine::Scene* scene, 
 			entt::entity selected,FaluEngine::DX11Renderer* renderer);
 		void drawTerrainBrush(FaluEngine::DX11Renderer* renderer);
+		/// @brief グリッドと選択中オブジェクトの強調表示
+		/// @param scene 
+		/// @param selected 
+		/// @param renderer 
+		void drawOverlays(FaluEngine::Scene* scene, entt::entity selected, FaluEngine::DX11Renderer* renderer);
+		/// @brief 画面上のオブジェクトをクリックにて選択する
+		/// @param scene 
+		/// @param renderer 
+		void handlePicking(FaluEngine::Scene* scene, FaluEngine::DX11Renderer* renderer);
+
+		/// @brief マウス選択によって選択されたオブジェクトを保持する
+		/// @param out 
+		/// @return 
+		bool takePick(entt::entity& out) noexcept
+		{
+			if (!m_hasPick) return false;
+			m_hasPick = false;
+			out = m_picked;
+			return true;
+		}
 
 		void endFrame();
 
@@ -50,5 +70,13 @@ namespace Editor
 		ImVec2 m_windowPos = { 0.0f,0.0f };
 		ImVec2 m_imagePos = { 0.0f,0.0f };
 		ImVec2 m_imageSize = { 1280.0f,720.0f };
+
+		bool m_showGrid = false;
+		bool m_showHelpers = true;
+
+		bool m_clickPending = false;
+		ImVec2 m_clickStart = { 0.0f,0.0f };
+		bool m_hasPick = false;
+		entt::entity m_picked = entt::null;
 	};
 }
