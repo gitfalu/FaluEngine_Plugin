@@ -149,6 +149,7 @@ namespace Editor
 		std::lock_guard<std::mutex> lk(m_mutex);
 		if (!m_hasReport) return false;
 		out = std::move(m_report);
+		m_hasReport = false;
 		return true;
 	}
 

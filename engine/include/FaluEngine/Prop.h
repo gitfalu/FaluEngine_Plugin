@@ -47,11 +47,15 @@ namespace FaluEngine
 
 	inline bool assetKindMatches(AssetKind kind, const std::string& path)
 	{
-		if (kind == AssetKind::Any) return false;
-		const auto dot = path.find_last_of('_');
-		if (dot == std::string::npos) return false;
+		if (kind == AssetKind::Any) return true;
+		const auto slash = path.find_last_of("/\\");
+		const auto dot = path.find_last_of('.');
+		if (dot == std::string::npos ||
+			(slash != std::string::npos && dot < slash) ||
+			dot + 1 >= path.size()) return false;
 		std::string ext = path.substr(dot);
-		for (auto& c : ext)c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		for (auto& c : ext)
+			c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 		switch (kind)
 		{
 		case FaluEngine::AssetKind::Mesh:
@@ -72,7 +76,9 @@ namespace FaluEngine
 			return ext == ".fsprite";
 		case FaluEngine::AssetKind::SpriteClip:
 			return ext == ".fanim2d";
-		default: return true;
+		case FaluEngine::AssetKind::Any:
+			return true;
+		default: return false;
 		}
 	}
 

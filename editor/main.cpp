@@ -211,7 +211,10 @@ public:
                 pg.outputDir = PathResolver::getRoot() / "modules";
                 pg.templateDir = PathResolver::getAssetRoot() / "templates";
                 ScriptProjectGenerator::get().init(pg);
-                ScriptProjectGenerator::get().regenerate();
+                const auto result = ScriptProjectGenerator::get().regenerate();
+                if (!result.ok)
+                    LOG_ERROR("ScriptProject: initial generation failed: {}",
+                        result.error);
             }
 
             HotReloadManager::Config cfg;
@@ -219,7 +222,13 @@ public:
             cfg.target = "GameCode";
             cfg.msbuildExe = ScriptProjectGenerator::findMSBuild();
             cfg.projectFile = ScriptProjectGenerator::get().projectPath();
-            cfg.syncProject = []() {return ScriptProjectGenerator::get().regenerate().changed; };
+            cfg.syncProject = []() {
+                const auto result = ScriptProjectGenerator::get().regenerate();
+                return HotReloadManager::Config::SyncResult{
+                    result.ok,
+                    result.changed,
+                    result.error
+                };};
             cfg.sourceDirs = { PathResolver::getAssetRoot() };
             cfg.dllPath = FaluEngine::PathResolver::resolve("modules/GameCode.dll");
             cfg.shaderSourceDir = FALU_SHADER_SRC_DIR;

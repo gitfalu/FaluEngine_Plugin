@@ -22,6 +22,13 @@ namespace FaluEngine
 	public:
 		struct Config
 		{
+			struct SyncResult
+			{
+				bool ok = true;
+				bool changed = false;
+				std::string error;
+			};
+
 			// C++
 			std::filesystem::path cmakeExe; // Cmake.exe
 			std::filesystem::path buildDir; // Cmakeのビルドディレクトリ
@@ -31,7 +38,7 @@ namespace FaluEngine
 			// MSBuildモード(配布用) : projectFileが指定されていればcmakeではなくMSBuildで直接ビルドする
 			std::filesystem::path msbuildExe; // MSBuild.exe
 			std::filesystem::path projectFile; // GameCode.vcxproj
-			std::function<bool()> syncProject; // スクリプト探索>vcxproj再生成。ファイル構成が変わったらtrue
+			std::function<SyncResult()> syncProject; // スクリプト探索>vcxproj再生成。ファイル構成が変わったらtrue
 			bool skipDependencyBuild = false;
 
 			std::vector<std::filesystem::path> sourceDirs; // 監視するソースフォルダ
