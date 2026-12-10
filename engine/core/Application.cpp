@@ -4,6 +4,7 @@
 #include "Logger.h"
 #include "PathResolver.h"
 #include "core/Events.h"
+#include "core/Profiler.h"
 #include "core/EditorStateManager.h"
 #include "platform/Window.h"
 #include "renderer/IRenderer.h"
@@ -131,22 +132,35 @@ int Application::run() {
     using Clock = std::chrono::steady_clock;
     using Duration = std::chrono::duration<float>;
     auto prev = Clock::now();
+    auto* dxRenderer = static_cast<DX11Renderer*>(m_renderer.get());
 
     while (m_running) {
-        InputManager::get().update();
-        if (!m_window->pollEvents()) { m_running = false; break; }
+
+        Profiler::get().beginFrame();
+        {
+            FALU_PROFILE_SCOPE("Platform.Poll");
+            InputManager::get().update();
+            if (!m_window->pollEvents()) { m_running = false; break; }            
+        }
         
         auto now = Clock::now();
         float dt = (std::min)(
             std::chrono::duration_cast<Duration>(now - prev).count(), 0.25f);
         prev = now;
         
-        AssetManager::get().poll();// Asset更新
-        onUpdate(dt);//　フレーム更新
+        {
+            FALU_PROFILE_SCOPE("Asset.Poll");
+            AssetManager::get().poll();// Asset更新
+        }
+        {
+            FALU_PROFILE_SCOPE("App.onUpdate");
+            onUpdate(dt);//　フレーム更新
+        }
 
         auto& stateManager = FaluEngine::EditorStateManager::get();
         if (!stateManager.isPaused())
         {
+            FALU_PROFILE_SCOPE("Scene.Update");
             SceneManager::get().onUpdate(dt); // シーン更新
         }
         if(stateManager.isPaused())
@@ -163,17 +177,37 @@ int Application::run() {
         }
         else if (stateManager.isPlaying())
         {
+            FALU_PROFILE_SCOPE("Replay.Capture");
             if(m_replayRecorder)
                 m_replayRecorder->captureFrame(*SceneManager::get().getActive(), m_replayFrameNo++);
         }
 
-        m_renderer->beginFrame(); // 描画更新
-        m_imguiLayer.begin();
-        SceneManager::get().onRender();
-        onRender();
-        m_imguiLayer.end();
-        m_renderer->endFrame();
-
+        {
+            FALU_PROFILE_SCOPE("Render.BeginFrame");
+            m_renderer->beginFrame(); // 描画更新
+        }
+        {
+            FALU_PROFILE_SCOPE("ImGui.Begin");
+            m_imguiLayer.begin();
+        }
+        {
+            FALU_PROFILE_SCOPE("Scene.Render");
+            SceneManager::get().onRender();
+        }
+        {
+            FALU_PROFILE_SCOPE("App.onRender");
+            onRender();
+        }
+        {
+            FALU_PROFILE_SCOPE("ImGui.Render");
+            GPUScope gpuImGui(dxRenderer->getGPUProfiler(), dxRenderer->getContext(), "ImGui");
+            m_imguiLayer.end();
+        }
+        {
+            FALU_PROFILE_SCOPE("Present(VSSync.GPU wait");
+            m_renderer->endFrame();
+        }
+        Profiler::get().endFrame();
     }
 
     onShutdown();

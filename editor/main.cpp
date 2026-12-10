@@ -34,6 +34,8 @@
 #include "panels/SpriteEditorPanel.h"
 #include "panels/UILayoutPanel.h"
 #include "panels/FocusAnalysisPanel.h"
+#include "panels/ProfilerPanel.h"
+#include "core/Profiler.h"
 #include "EditorSettings.h"
 #include "EditorLocalization.h"
 #include "platform/Window.h"
@@ -697,6 +699,9 @@ public:
                 m_editorCamera.getFovDeg(), aspect,
                 m_editorCamera.getNearClip(), m_editorCamera.getFarClip());
 
+            // Profile項目設定
+            FALU_PROFILE_SCOPE("Editor.SceneView.Render");
+
             renderer->beginOffscreen(w, h);
             renderer->setViewProjection(
                 m_editorCamera.getView(), m_editorCamera.getProjection());
@@ -751,11 +756,16 @@ public:
             if (gh < 1) gh = 1;
 
             renderer->setUILocalMousePos(m_gameView.getLocalMousePos());
-            renderer->beginGameOffscreen(gw, gh);
-            scene->onRender();
-            renderer->endGameOffscreen();
-
-            m_focusPanel.analyzeIfNeeded(renderer, scene, gw, gh);
+            {
+                FALU_PROFILE_SCOPE("Editor.GameView.Render");
+                renderer->beginGameOffscreen(gw, gh);
+                scene->onRender();
+                renderer->endGameOffscreen();
+            }
+            {
+                FALU_PROFILE_SCOPE("Editor.FocusAnalysis");
+                m_focusPanel.analyzeIfNeeded(renderer, scene, gw, gh);
+            }
         }
         m_gameView.drawImage(renderer);
         m_focusPanel.draw(scene);
@@ -802,7 +812,10 @@ public:
         }
         if(renderer)
             ImGui::Text("GPU: %s", renderer->getAdapterName().c_str());
+        ImGui::Checkbox(TR("Profiler"), &m_showProfiler);
         ImGui::End();
+
+        m_profilerPanel.draw(&m_showProfiler);
 
         saveCurrentScene();
     }
@@ -857,6 +870,8 @@ private:
     Editor::SpriteEditorPanel m_spriteEditorPanel;
     Editor::UILayoutPanel m_uiLayoutPanel;
     Editor::FocusAnalysisPanel m_focusPanel;
+    Editor::ProfilerPanel m_profilerPanel;
+    bool m_showProfiler = true;
     FaluEngine::Camera m_editorCamera;
 
     bool m_openNewScenePopup = false;

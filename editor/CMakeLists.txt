@@ -17,6 +17,7 @@ add_library(FaluEditorModule SHARED
     panels/GameViewPanel.cpp
     panels/ContentBrowserPanel.cpp
     panels/LLMDebugPanel.cpp
+    panels/ProfilerPanel.cpp
     panels/AnimationEventPanel.cpp
     panels/FocusAnalysisPanel.cpp
     panels/SpriteEditorPanel.cpp

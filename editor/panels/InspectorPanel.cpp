@@ -626,6 +626,8 @@ namespace Editor
 				ImGui::Checkbox(TR("Soft Shadow"), &lc.softShadow);
 				ImGui::DragFloat(TR("Bias"), &lc.shadowBias, 0.0001f, 0.0f, 0.1f, "%.4f");
 				ImGui::DragFloat(TR("PCF Radius"), &lc.pcfRadius, 0.1f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Normal Bias"), &lc.shadowNormalBias, 0.05f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Shadow Distance"), &lc.shadowDistance, 1.0f, 5.0f, 500.0f);
 			}
 		}
 	}

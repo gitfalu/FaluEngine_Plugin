@@ -530,12 +530,13 @@ bool DX11Renderer::createShaders(const std::filesystem::path& vsPath, const std:
 
     m_dirShadowMap = std::make_unique<ShadowMap>();
     m_dirShadowMap->create(m_device.Get(), 2048);
+    m_gpuProfiler.init(m_device.Get());
     //-ラスタライザを作成
     D3D11_RASTERIZER_DESC srd = {};
     srd.FillMode = D3D11_FILL_SOLID;
     srd.CullMode = D3D11_CULL_BACK;
     srd.FrontCounterClockwise = FALSE;
-    srd.DepthBias = 1000;
+    srd.DepthBias = 0; // バイアスはPS側
     srd.DepthBiasClamp = 0.0f;
     srd.SlopeScaledDepthBias = 1.0f;
     srd.DepthClipEnable = TRUE;
@@ -1272,11 +1273,13 @@ void DX11Renderer::updateLights(const LightCB& lightData)
 }
 
 void DX11Renderer::shutdown() {
+    m_gpuProfiler.shutdown();
     if (m_context) m_context->ClearState();
     LOG_INFO("DX11Renderer shutdown");
 }
 
 void DX11Renderer::beginFrame() {
+    m_gpuProfiler.beginFrame(m_context.Get());
     //-
     m_context->ClearRenderTargetView(m_rtv.Get(), m_clearColor);
     m_context->ClearDepthStencilView(m_dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
@@ -1303,6 +1306,7 @@ void DX11Renderer::beginFrame() {
 }
 
 void DX11Renderer::endFrame() {
+    m_gpuProfiler.endFrame(m_context.Get());
     //-バックバッファの情報をフロントバッファに置き換える
     m_swapChain->Present(m_vsync ? 1 : 0, 0);
 }

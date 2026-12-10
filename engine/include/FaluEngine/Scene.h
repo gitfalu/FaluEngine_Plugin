@@ -75,7 +75,8 @@ namespace FaluEngine {
 
     private:
         void updateWorldMatrices();
-        void renderShadowPass(class DX11Renderer* renderer);
+        void renderShadowPass(class DX11Renderer* renderer,
+            const glm::mat4& camView,const glm::mat4& camProj);
         void collectLights(class DX11Renderer* renderer, bool useOwnCamera);
         void renderMeshes(class DX11Renderer* renderer);
         void renderSky(class DX11Renderer* renderer);

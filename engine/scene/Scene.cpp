@@ -21,6 +21,15 @@
 #include "simulation/SimulationSystem.h"
 #include "audio/AudioEngine.h"
 #include "audio/AudioClip.h"
+#include "core/Profiler.h"
+
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+
+#define FALU_RENDER_SCOPE(renderer,name) \
+    FALU_PROFILE_SCOPE(name); \
+    ::FaluEngine::GPUScope FALU_PROF_CAT(_faluGpu,__LINE__)( \
+        (renderer)->getGPUProfiler(), (renderer)->getContext(),name)
 
 namespace FaluEngine {
 
@@ -107,13 +116,18 @@ void Scene::destroyEntity(Entity entity) {
 
 void Scene::onUpdate(float deltaTime) {
     
+    FALU_PROFILE_BEGIN(profPhysics, "Physics");
     PhysicsSystem::get().step(deltaTime);
     PhysicsSystem::get().syncTransforms(*this);
+    FALU_PROFILE_END(profPhysics);
 
     //==== メッシュ変形シミュレーション(水面など) =====
+    FALU_PROFILE_BEGIN(profSim, "simulation");
     updateSimulation(*this, deltaTime);
+    FALU_PROFILE_END(profSim);
 
     //==== Audio update =====
+    FALU_PROFILE_BEGIN(profAudio, "Audio");
     AudioEngine::get().update();
 
     auto audioView = m_registry.view<AudioSourceComponent>();
@@ -129,10 +143,14 @@ void Scene::onUpdate(float deltaTime) {
             src.hasStarted = true;
         }
     }
+    FALU_PROFILE_END(profAudio);
 
     //==== Sprite Animation (2D / UI) =====
+    FALU_PROFILE_BEGIN(profSprite, "Animation.Sprite");
     updateSpriteAnimations(m_registry, deltaTime);
+    FALU_PROFILE_END(profSprite);
 
+    FALU_PROFILE_BEGIN(profSkel, "Animation.Skeletal");
     auto animView = m_registry.view<AnimatorComponent, MeshComponent>();
     bool anyAnimated = false;
     //-Animator更新
@@ -173,8 +191,10 @@ void Scene::onUpdate(float deltaTime) {
     }
     if (anyAnimated)
         sampleAnimationPoses();
+    FALU_PROFILE_END(profSkel);
 
     // luaスクリプトによる更新処理
+    FALU_PROFILE_BEGIN(proflua, "Script.lua");
     auto scriptView = m_registry.view<ScriptComponent>();
     for (auto entity : scriptView) {
         auto& sc = scriptView.get<ScriptComponent>(entity);
@@ -192,8 +212,10 @@ void Scene::onUpdate(float deltaTime) {
             sc.instance->onUpdate(e,deltaTime);
         }
     }
+    FALU_PROFILE_END(proflua);
 
     // Native Script
+    FALU_PROFILE_BEGIN(profNative,"Script.Native");
     auto nativeView = m_registry.view<NativeScriptComponent>();
     for (auto& entity : nativeView)
     {
@@ -209,6 +231,7 @@ void Scene::onUpdate(float deltaTime) {
         if (!nsc.initialize) { nsc.instance->onInit(e); nsc.initialize = true; }
         nsc.instance->onUpdate(e, deltaTime);
     }
+    FALU_PROFILE_END(profNative);
 }
 
 static void computeWorldMatrix(entt::registry& registry, entt::entity entity,
@@ -231,9 +254,18 @@ void Scene::onRender(bool useOwnCamera) {
     if (!renderer) return;
 
     //-各種描画関連更新処理
-    updateWorldMatrices();
-    updateUILayout(renderer);
-    collectLights(renderer, useOwnCamera);
+    {
+        FALU_PROFILE_SCOPE("Render.WorldMatrices");
+        updateWorldMatrices();
+    }
+    {
+        FALU_PROFILE_SCOPE("Render.UILayout");
+        updateUILayout(renderer);
+    }
+    {
+        FALU_PROFILE_SCOPE("Render.Lights");
+        collectLights(renderer, useOwnCamera);
+    }
     //-各種描画処理
     renderMeshes(renderer);
     renderSky(renderer);
@@ -305,8 +337,82 @@ void Scene::updateWorldMatrices()
     }
 }
 
-void Scene::renderShadowPass(DX11Renderer* renderer)
+namespace
 {
+    struct DirShadowFit
+    {
+        glm::mat4 view;
+        glm::mat4 proj;
+        float texelWorld;
+        float depthRange;
+    };
+
+    DirShadowFit fitDirectionShadow(
+        const glm::mat4& camView, const glm::mat4& camProj,
+        const glm::vec3& lightDir, float shadowDistance, uint32_t mapSize)
+    {
+        // NDCの8頂点をビュー空間へ戻す
+        const glm::mat4 invProj = glm::inverse(camProj);
+        const glm::mat4 invView = glm::inverse(camView);
+        glm::vec3 nearC[4], farC[4];
+        const glm::vec2 xy[4] = { {-1,-1},{1,-1},{1,1},{-1,1} };
+        for (int i = 0; i < 4; ++i)
+        {
+            glm::vec4 n = invProj * glm::vec4(xy[i], 0.0f, 1.0f);
+            glm::vec4 f = invProj * glm::vec4(xy[i], 1.0f, 1.0f);
+            nearC[i] = glm::vec3(n) / f.w;
+            farC[i] = glm::vec3(f) / f.w;
+        }
+
+        // 
+        const float zNear = nearC[0].z;
+        const float zFar = farC[0].z;
+        const float zCut = (glm::min)(zFar, (glm::max)(zNear + 0.01f, shadowDistance));
+        const float t = (zCut - zNear) / (zFar - zNear);
+
+        glm::vec3 corners[8];
+        glm::vec3 center(0.0f);
+        for (int i = 0; i < 4; ++i)
+        {
+            corners[i] = glm::vec3(invView * glm::vec4(nearC[i], 1.0f));
+            corners[i + 4] = glm::vec3(invView * glm::vec4(
+                glm::mix(nearC[i], farC[i], t), 1.0f));
+        }
+        for (const auto& c : corners) center += c;
+        center /= 8.0f;
+
+        float radius = 0.0f;
+        for (const auto& c : corners) radius = (glm::max)(radius, glm::length(c - center));
+        radius = std::ceil(radius * 16.0f) / 16.0f;
+
+        constexpr float kCasterExtend = 50.0f;
+        const float nearZ = 0.1f;
+        const float farZ = nearZ + 2.0f * radius + kCasterExtend;
+
+        const glm::vec3 up = (std::abs(lightDir.y) > 0.99f)
+            ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+
+        const glm::mat4 lRot = glm::lookAtLH(glm::vec3(0.0f), lightDir, up);
+        const float texel = (2.0f * radius) / static_cast<float>(mapSize);
+        const glm::vec3 centerLS = glm::vec3(lRot * glm::vec4(center, 1.0f));
+        const glm::vec2 snapped = glm::floor(glm::vec2(centerLS) / texel) * texel;
+
+        const glm::mat4 lView = glm::translate(glm::mat4(1.0f),
+            glm::vec3(-snapped.x, -snapped.y, (radius + kCasterExtend) - centerLS.z)) * lRot;
+
+        DirShadowFit fit;
+        fit.view = lView;
+        fit.proj = glm::orthoLH(-radius, radius, -radius, radius, nearZ, farZ);
+        fit.texelWorld = texel;
+        fit.depthRange = farZ - nearZ;
+        return fit;
+    }
+}
+
+void Scene::renderShadowPass(DX11Renderer* renderer,
+    const glm::mat4& camView,const glm::mat4& camProj)
+{
+    FALU_RENDER_SCOPE(renderer, "Shadow");
     auto lightView = m_registry.view<LightComponent, TransformComponent>();
     for (auto entity : lightView)
     {
@@ -317,12 +423,14 @@ void Scene::renderShadowPass(DX11Renderer* renderer)
 
         glm::vec3 lightDir = glm::normalize(
             lt.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
-        glm::vec3 lightPos = -lightDir * 20.0f;
+        
+        const uint32_t mapSize = renderer->getDirShadowMap()
+            ? renderer->getDirShadowMap()->getSize() : 2048u;
+        const DirShadowFit fit = fitDirectionShadow(
+            camView, camProj, lightDir, lc.shadowDistance, mapSize);
 
-        glm::mat4 lView = glm::lookAtLH(
-            lightPos, lightPos + lightDir, glm::vec3(0.0f, 1.0f, 0.0f));
-        glm::mat4 lProj = glm::orthoLH(
-            -20.0f, 20.0f, -20.0f, 20.0f, 0.1f, 100.0f);
+        glm::mat4 lView = fit.view;
+        glm::mat4 lProj = fit.proj;
 
         renderer->beginShadowPass(lView, lProj);
 
@@ -376,6 +484,10 @@ void Scene::renderShadowPass(DX11Renderer* renderer)
         shadowSettings.useSoftShadow = lc.softShadow ? 1 : 0;
         shadowSettings.shadowBias = lc.shadowBias;
         shadowSettings.pcfRadius = lc.pcfRadius;
+        shadowSettings.shadowMapSize = static_cast<float>(mapSize);
+        shadowSettings.shadowTexelWorld = fit.texelWorld;
+        shadowSettings.shadowDepthRange = fit.depthRange;
+        shadowSettings.shadowNormalBias = lc.shadowNormalBias;
         renderer->updateShadowSettings(shadowSettings);
 
         break;
@@ -412,7 +524,7 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
                     cam.camera.getNearClip(), cam.camera.getFarClip());
             }
 
-            renderShadowPass(renderer);
+            renderShadowPass(renderer, cam.camera.getView(), cam.camera.getProjection());
            
             renderer->setViewProjection(cam.camera.getView(), cam.camera.getProjection());
             lightCB.cameraPos = cam.camera.getPosition();
@@ -421,7 +533,7 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
     }
     else
     {
-        renderShadowPass(renderer);
+        renderShadowPass(renderer,renderer->getView(),renderer->getProjection());
 
         glm::mat4 invView = glm::inverse(renderer->getView());
         lightCB.cameraPos = glm::vec3(invView[3]);
@@ -452,6 +564,7 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
 
 void Scene::renderMeshes(DX11Renderer* renderer)
 {
+    FALU_RENDER_SCOPE(renderer, "Meshes");
     //-パス内で不変のリソース(IBL/環境マップ/シャドウ)は描画ごとではなく一回だけバインド
     renderer->bindPBRFrameResources();
 
@@ -551,6 +664,7 @@ void Scene::renderMeshes(DX11Renderer* renderer)
 
 void Scene::renderSky(DX11Renderer* renderer)
 {
+    FALU_RENDER_SCOPE(renderer, "Sky");
     auto skyView = m_registry.view<SkySphereComponent>();
     for (auto entity : skyView)
     {
@@ -590,6 +704,7 @@ void Scene::renderSky(DX11Renderer* renderer)
 
 void Scene::renderUI(DX11Renderer* renderer)
 {
+    FALU_RENDER_SCOPE(renderer, "UI");
     // CanvasをSorrOrder昇順に配下を階層順に描画。後ろほど手前
     const auto canvases = UILayout::collectCanvases(m_registry);
     if (canvases.empty()) return;

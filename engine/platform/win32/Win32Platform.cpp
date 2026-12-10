@@ -9,7 +9,24 @@
 
 namespace FaluEngine {
 
+    static void enableDpiAwareness()
+    {
+        static bool done = false;
+        if (done) return;
+        done = true;
+
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        using SetCtxFn = BOOL(WINAPI*)(HANDLE);
+        auto setCtx = user32
+            ? reinterpret_cast<SetCtxFn>(GetProcAddress(user32, "SetProcessDpiAwarenessContext"))
+            : nullptr;
+
+        if (setCtx && setCtx(reinterpret_cast<HANDLE>(static_cast<intptr_t>(-4)))) return;
+        SetProcessDPIAware();
+    }
+
 bool Win32Window::create(const Desc& desc) {
+    enableDpiAwareness();
     m_width  = desc.width;
     m_height = desc.height;
 
@@ -130,6 +147,14 @@ LRESULT CALLBACK Win32Window::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (self->m_onResize) self->m_onResize(self->m_width, self->m_height);
         }
         return 0;
+    case WM_DPICHANGED:
+    {
+        const RECT* r = reinterpret_cast<const RECT*>(lp);
+        SetWindowPos(hwnd, nullptr, r->left, r->top,
+            r->right - r->left, r->bottom - r->top,
+            SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
     case WM_KEYDOWN:
         InputManager::get().onKeyDown(
             static_cast<uint16_t>(wp), (lp & 0x40000000) != 0);

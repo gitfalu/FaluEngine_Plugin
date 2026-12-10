@@ -18,6 +18,7 @@
 #include <vector>
 #include "RenderTexture.h"
 #include "ShadowMap.h"
+#include "GPUProfiler.h"
 #include "EnvironmentMap.h"
 #include "asset/loaders/ShaderLoader.h"
 #include "asset/loaders/MaterialLoader.h"
@@ -113,6 +114,10 @@ struct FALU_GRAPHICS_API ShadowSettingsCB
     int useSoftShadow = 0;      //-ソフトシャドウの使用フラグ
     float shadowBias = 0.005f;  //-影の強度
     float pcfRadius = 1.5f;     //-ソフトシャドウの半径
+    float shadowMapSize = 2048.0f;
+    float shadowTexelWorld = 0.02f;
+    float shadowDepthRange = 100.0f;
+    float shadowNormalBias = 1.0f;
 };
 
 /// @brief スカイボックス定数バッファ
@@ -301,6 +306,8 @@ public:
         return m_dirShadowMap.get();
     }
 
+    [[nodiscard]] GPUProfiler& getGPUProfiler() noexcept { return m_gpuProfiler; }
+
     // Skinning
     void updateSkinningMatrices(const std::vector<glm::mat4>& boneMatrices);
     void drawSkinnedSubMeshPBR(uint32_t indexOffset, uint32_t indexCount,
@@ -389,6 +396,7 @@ private:
     ComPtr<ID3D11InputLayout> m_shadowInputLayout;
     ComPtr<ID3D11RasterizerState> m_shadowRasterizerState;
     std::unique_ptr<ShadowMap> m_dirShadowMap;
+    GPUProfiler m_gpuProfiler;
 
     ComPtr<ID3D11SamplerState> m_samplerState;
     ComPtr<ID3D11SamplerState> m_lutSampler;

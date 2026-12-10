@@ -7,6 +7,7 @@
 
 #include "core/PathResolver.h"
 
+#include <cmath>
 #include <filesystem>
 #include <vector>
 
@@ -575,6 +576,31 @@ namespace FaluEngine{
 		return false;
 	}
 
+	static constexpr float kBaseFontSize = 15.0f;
+	static float s_dpiScale = 1.0f;
+	static float s_pendingDpiScale = 0.0f;
+	static ImGuiStyle s_baseStyle;
+
+	static void applyDpiScale(ImGuiIO& io, float scale, bool reloadFont)
+	{
+		ImGuiStyle& style = ImGui::GetStyle();
+		style = s_baseStyle;
+		style.ScaleAllSizes(scale);
+#if IMGUI_VERSION_NUM >= 19200
+		style.FontScaleDpi = scale;
+		(void)io; (void)reloadFont;
+#else
+		if (reloadFont)
+		{
+			io.Fonts->Clear();
+			loadJapaneseFont(io, kBaseFontSize * scale);
+			ImGui_ImplDX11_InvalidateDeviceObjects();
+		}
+#endif
+		s_dpiScale = scale;
+		LOG_INFO("ImGui DPI scale: {:.2f}", scale);
+	}
+
 	bool ImGuiLayer::init(HWND hwnd, ID3D11Device* device, ID3D11DeviceContext* context)
 	{
 		IMGUI_CHECKVERSION();
@@ -600,8 +626,14 @@ namespace FaluEngine{
 			style.WindowRounding = 0.0f;
 			style.Colors[ImGuiCol_WindowBg].w = 1.0f;
 		}
-
-		loadJapaneseFont(io,15.0f);
+		s_baseStyle = style;
+		const float dpiScale = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
+#if IMGUI_VERSION_NUM >= 19200
+		loadJapaneseFont(io,kBaseFontSize);
+#else
+		loadJapaneseFont(io,kBaseFontSize * dpiScale);
+#endif
+		applyDpiScale(io, dpiScale, false);
 
 		if (!ImGui_ImplWin32_Init(hwnd)) {
 			LOG_ERROR("ImGui_ImplWin32_Init failed");
@@ -633,6 +665,15 @@ namespace FaluEngine{
 
 	void ImGuiLayer::begin()
 	{
+		// モニター移動/表示スケールの変更時はフレームの先頭で反映を行う
+		if (s_pendingDpiScale > 0.0f)
+		{
+			const float scale = s_pendingDpiScale;
+			s_pendingDpiScale = 0.0f;
+			if (std::abs(scale - s_dpiScale) > 0.01f)
+				applyDpiScale(ImGui::GetIO(), scale, true);
+		}
+
 		ImGui_ImplDX11_NewFrame();
 		ImGui_ImplWin32_NewFrame();
 		ImGui::NewFrame();
@@ -653,6 +694,9 @@ namespace FaluEngine{
 
 	bool ImGuiLayer::handleWin32Message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	{
+		if(msg == WM_DPICHANGED)
+			s_pendingDpiScale = static_cast<float>(HIWORD(wp)) / 96.0f;
+
 		return ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp) != 0;
 	}
 

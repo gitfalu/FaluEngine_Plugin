@@ -191,6 +191,8 @@ struct LightComponent
     bool softShadow = true;
     float shadowBias = 0.005f;
     float pcfRadius = 1.5f;
+    float shadowNormalBias = 1.0f;
+    float shadowDistance = 40.0f;
 };
 
 struct SkySphereComponent

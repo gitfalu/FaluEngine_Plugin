@@ -31,6 +31,10 @@ cbuffer ShadowSettingsCB : register(b3)
     int useSoftShadow;
     float shadowBias;
     float pcfRadius;
+    float shadowMapSize;
+    float shadowTexelWorld;
+    float shadowDepthRange;
+    float shadowNormalBias;
 };
 
 cbuffer MaterialCB : register(b1)
@@ -58,21 +62,27 @@ struct PSInput
     float3 bitangent : TEXCOORD4;
 };
 
-float calcShadow(float3 worldPos,float bias)
+//======== 影の計算 =========
+float calcShadow(float3 worldPos,float3 N,float NdotL)
 {
-    if (useShadow == 0)
-        return 1.0f;
+    if (useShadow == 0) return 1.0f;
     
-    float4 lightSpacePos = mul(float4(worldPos, 1.0f), lightSpaceMatrix);
+    float sinTheta = sqrt(saturate(1.0f - NdotL * NdotL));
+    float3 offsetPos = worldPos + N * (shadowNormalBias * shadowTexelWorld * sinTheta);
+    
+    float4 lightSpacePos = mul(float4(offsetPos, 1.0f), lightSpaceMatrix);
     float3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
     
     float2 shadowUV = projCoords.xy * float2(0.5f, -0.5f) + 0.5f;
     
     if(shadowUV.x < 0.0f || shadowUV.x > 1.0f ||
-        shadowUV.y < 0.0f || shadowUV.y > 1.0f)
+       shadowUV.y < 0.0f || shadowUV.y > 1.0f ||
+        projCoords.z > 1.0f)
         return 1.0f;
     
-    float currentDepth = projCoords.z - bias;
+    float tanTheta = sinTheta / max(NdotL, 0.05f);
+    float biasWorld = shadowBias + shadowTexelWorld * min(tanTheta, 4.0f);
+    float currentDepth = projCoords.z - biasWorld / max(shadowDepthRange, 0.0001f);
     
     if(useSoftShadow == 0)
     {
@@ -80,21 +90,23 @@ float calcShadow(float3 worldPos,float bias)
          gShadowSampler, shadowUV, currentDepth);
     }
     
+    // 3x3タップ(ハードウェア双線形PCF込み) をテント重みで合成
+    float texelSize = 1.0f / shadowMapSize;
     float shadow = 0.0f;
-    float texelSize = 1.0f / 2048.0f;
-    int samples = 0;
+    float weightSum = 0.0f;
     
-    for (int x = -1; x <= 1;++x)
+    [unroll] for (int x = -1; x <= 1;++x)
     {
-        for (int y = -1; y <= 1;++y)
+        [unroll] for (int y = -1; y <= 1;++y)
         {
+            float w = (2.0f - abs((float) x)) * (2.0f - abs((float) y));
             float2 offset = float2(x, y) * texelSize * pcfRadius;
-            shadow += gShadowMap.SampleCmpLevelZero(
-            gShadowSampler, shadowUV + offset, currentDepth);
-            ++samples;
+            shadow += w * gShadowMap.SampleCmpLevelZero(
+                gShadowSampler, shadowUV + offset, currentDepth);
+            weightSum += w;
         }
     }
-    return shadow / float(samples);
+    return shadow / weightSum;
 }
 
 
@@ -176,7 +188,7 @@ float4 PS(PSInput input) : SV_TARGET
         }
 
         float shadow = (light.type == LIGHT_DIRECTIONAL)
-        ? calcShadow(input.worldPos, shadowBias)
+        ? calcShadow(input.worldPos, normal, saturate(dot(normal, lightDir)))
         : 1.0f;
         
         result += calcPhong(normal, input.worldPos, viewDir,
