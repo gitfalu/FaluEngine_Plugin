@@ -29,6 +29,8 @@ namespace FaluEngine {
 bool DX11Renderer::init(void* windowHandle, uint32_t width, uint32_t height) {
     m_width  = width;
     m_height = height;
+    m_activeWidth = width;
+    m_activeHeight = height;
     HWND hwnd = static_cast<HWND>(windowHandle);
 
     //-SwapChainの作成
@@ -1320,6 +1322,9 @@ void DX11Renderer::onResize(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0) return;
     m_width  = width;
     m_height = height;
+    // 通常描画側の値を追従させる
+    m_activeWidth = width;
+    m_activeHeight = height;
     //-レンダーターゲットなどの描画情報を一度リセット
     m_context->OMSetRenderTargets(0, nullptr, nullptr);
     m_rtv.Reset();

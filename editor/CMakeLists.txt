@@ -18,6 +18,7 @@ add_library(FaluEditorModule SHARED
     panels/ContentBrowserPanel.cpp
     panels/LLMDebugPanel.cpp
     panels/ProfilerPanel.cpp
+    DirectoryWatcher.cpp
     panels/AnimationEventPanel.cpp
     panels/FocusAnalysisPanel.cpp
     panels/SpriteEditorPanel.cpp

@@ -132,7 +132,7 @@ falu_add_engine_module(FaluGraphics
         renderer/dx11/DX11Device.cpp
         renderer/dx11/DX11Renderer.cpp
         renderer/dx11/EnvironmentMap.cpp
-        renderer/dx11/GpuProfiler.cpp
+        renderer/dx11/GPUProfiler.cpp
         renderer/dx11/ImGuiLayer.cpp
         renderer/dx11/RenderTexture.cpp
         renderer/dx11/ScreenshotCapture.cpp

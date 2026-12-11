@@ -23,6 +23,23 @@ namespace Editor{
 			FaluEngine::SceneManager::get().markDirty();
 	}
 
+	static std::filesystem::path makeUniquePath(const std::filesystem::path& wanted)
+	{
+		std::error_code ec;
+		if (!std::filesystem::exists(wanted, ec)) return wanted;
+
+		const auto dir = wanted.parent_path();
+		const auto stem = wanted.stem().native();
+		const auto ext = wanted.extension().native();
+		for (int i = 0; i < 10000; ++i)
+		{
+			std::filesystem::path candiate = dir / (stem + L" (" + std::to_wstring(i) + L")" + ext);
+			if (!std::filesystem::exists(candiate, ec)) return candiate;
+		}
+
+		return wanted;
+	}
+
 	void ContentBrowserPanel::init(const std::filesystem::path& rootPath)
 	{
 		const std::string pathUtf8 = FaluEngine::PathResolver::toUtf8(rootPath);
@@ -36,6 +53,17 @@ namespace Editor{
 	{
 		bool sceneChanged = false;
 		ImGui::Begin("Content Browser");
+
+		m_windowPos = ImGui::GetWindowPos();
+		m_windowSize = ImGui::GetWindowSize();
+
+		if (m_watcher.pollChangeed())
+		{
+			std::error_code ec;
+			while (m_currentPath != m_rootPath && !std::filesystem::exists(m_currentPath, ec))
+				m_currentPath = m_currentPath.parent_path();
+			m_refreshRequested = true;
+		}
 
 		if (m_refreshRequested)
 		{
@@ -143,6 +171,70 @@ namespace Editor{
 		}
 
 		return sceneChanged;
+	}
+
+	void ContentBrowserPanel::onFileDropped(const std::vector<std::filesystem::path>& files, float screenX, float screenY)
+	{
+		const bool inside =
+			screenX >= m_windowPos.x && screenX <= m_windowPos.x + m_windowSize.x &&
+			screenY >= m_windowPos.y && screenY <= m_windowPos.y + m_windowSize.y;
+
+		if (!inside)
+		{
+			LOG_WARN("ContentBrowser: drop the files onto the Content Browser to import them");
+			return;
+		}
+
+		importFiles(files, m_currentPath);
+	}
+
+	void ContentBrowserPanel::importFiles(const std::vector<std::filesystem::path>& files, const std::filesystem::path& destDir)
+	{
+		namespace fs = std::filesystem;
+		int ok = 0, failed = 0;
+
+		for (const auto& src : files)
+		{
+			std::error_code ec;
+			if (!fs::exists(src, ec)) { ++failed; continue; }
+
+			const fs::path dst = makeUniquePath(destDir / src.filename());
+
+			if (fs::is_directory(src, ec))
+			{
+				const auto rel = fs::relative(destDir, src, ec);
+				if (!ec && !rel.empty() && *rel.begin() != fs::path(".."))
+				{
+					LOG_ERROR("ContentBrowser: cannot import a folder into itself: '{}'",
+						FaluEngine::PathResolver::toUtf8(src));
+					++failed;
+					continue;
+				}
+				ec.clear();
+				fs::copy(src, dst, fs::copy_options::recursive, ec);
+			}
+			else
+			{
+				fs::copy_file(src, dst, ec);
+			}
+
+			if (ec)
+			{
+				LOG_ERROR("ContentBrowser: import failed '{}':{}",
+					FaluEngine::PathResolver::toUtf8(src), ec.message());
+				++failed;
+			}
+			else
+			{
+				LOG_INFO("ContentBrowser: imported '{}'",
+					FaluEngine::PathResolver::toUtf8(dst));
+				++ok;
+			}
+		}
+
+		if (ok > 0) m_refreshRequested = true;
+		if (failed > 0) LOG_WARN("ContentBrowser: {} file(s) could not be imported",
+			failed);
 	}
 
 	void ContentBrowserPanel::refresh()

@@ -6,6 +6,7 @@
 #include "FaluEngine/InputManager.h"
 
 #include <shellapi.h>
+#include <windowsx.h>
 
 namespace FaluEngine {
 
@@ -155,6 +156,28 @@ LRESULT CALLBACK Win32Window::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             SWP_NOZORDER | SWP_NOACTIVATE);
         return 0;
     }
+    case WM_DROPFILES:
+    {
+        HDROP drop = reinterpret_cast<HDROP>(wp);
+        FilesDroppedEvent ev;
+        const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+        for (UINT i = 0; i < count; ++i)
+        {
+            const UINT len = DragQueryFileW(drop, i, nullptr, 0);
+            std::wstring buf(static_cast<size_t>(len) + 1, L'\0');
+            DragQueryFileW(drop, i, buf.data(), len + 1);
+            buf.resize(len);
+            ev.paths.emplace_back(buf);
+        }
+        POINT pt = {};
+        DragQueryPoint(drop, &pt);
+        ClientToScreen(hwnd, &pt);
+        ev.screenX = static_cast<float>(pt.x);
+        ev.screenY = static_cast<float>(pt.y);
+        DragFinish(drop);
+        EventBus::get().publish(ev);
+        return 0;
+    }
     case WM_KEYDOWN:
         InputManager::get().onKeyDown(
             static_cast<uint16_t>(wp), (lp & 0x40000000) != 0);
@@ -164,8 +187,8 @@ LRESULT CALLBACK Win32Window::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_MOUSEMOVE:
         InputManager::get().onMouseMove(
-            static_cast<float>(LOWORD(lp)),
-            static_cast<float>(HIWORD(lp))
+            static_cast<float>(GET_X_LPARAM(lp)),
+            static_cast<float>(GET_Y_LPARAM(lp))
         );
         return 0;
     case WM_LBUTTONDOWN:

@@ -163,6 +163,11 @@ public:
         m_cameraCtrl = std::make_unique<FaluEngine::CameraController>(m_editorCamera);
         m_replayRecorder = std::make_unique<FaluEngine::ReplayRecorder>();
 
+        FaluEngine::EventBus::get().subscribe<FaluEngine::FilesDroppedEvent>(
+            [this](const FaluEngine::FilesDroppedEvent& e) {
+                m_contentBrowser.onFileDropped(e.paths, e.screenX, e.screenY);
+            });
+
         m_contentBrowser.init(
             FaluEngine::PathResolver::getAssetRoot());
 

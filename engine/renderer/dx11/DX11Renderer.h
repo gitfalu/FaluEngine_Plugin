@@ -207,8 +207,10 @@ public:
 
     [[nodiscard]] uint32_t getWidth()  const noexcept override { return m_width; }
     [[nodiscard]] uint32_t getHeight() const noexcept override { return m_height; }
-    [[nodiscard]] uint32_t getActiveWidth() const noexcept { return m_activeWidth; }
-    [[nodiscard]] uint32_t getActiveHeight() const noexcept { return m_activeHeight; }
+    //==== オフスクリーン描画中のRTサイズを分岐させる ====
+    
+    [[nodiscard]] uint32_t getActiveWidth() const noexcept { return m_activeWidth ? m_activeWidth : m_width; }
+    [[nodiscard]] uint32_t getActiveHeight() const noexcept { return m_activeHeight ? m_activeHeight : m_height; }
 
     // DirectX オブジェクトへの直接アクセス（他サブシステムから使う場合）
     [[nodiscard]] ID3D11Device*        getDevice()  const noexcept { return m_device.Get(); }

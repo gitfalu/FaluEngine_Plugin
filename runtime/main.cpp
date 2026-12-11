@@ -147,7 +147,10 @@ public:
     void onShutdown() override
     {
         LOG_INFO("FaluEngine Runtime shutdown");
+#ifdef ENGINE_DEBUG
+        // デバッグビルド時のみ描画
         ImGui::SetCurrentContext(nullptr);
+#endif
     }
 
 private:
