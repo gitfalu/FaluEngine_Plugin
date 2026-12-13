@@ -22,6 +22,10 @@ namespace FaluEngine
 
 		bool deserialize(const std::string& path);
 
+		[[nodiscard]] std::string serializeToString() const;
+
+		bool deserializeFromString(const std::string& jsonText);
+
 		static nlohmann::json entityToJson(Scene& scene, entt::entity entity,
 			std::unordered_map<entt::entity, uint32_t>& entityToId);
 
@@ -32,6 +36,10 @@ namespace FaluEngine
 			const std::unordered_map<uint32_t, entt::entity>& idMap);
 
 	private:
+		[[nodiscard]] nlohmann::json buildJson() const;
+		bool applyJson(const nlohmann::json & root, const std::string& label);
+
+
 		Scene& m_scene;
 
 	};

@@ -24,6 +24,7 @@
 #include "core/Profiler.h"
 
 #include <cmath>
+#include <vector>
 #include <glm/gtc/matrix_transform.hpp>
 
 #define FALU_RENDER_SCOPE(renderer,name) \
@@ -216,19 +217,37 @@ void Scene::onUpdate(float deltaTime) {
 
     // Native Script
     FALU_PROFILE_BEGIN(profNative,"Script.Native");
-    auto nativeView = m_registry.view<NativeScriptComponent>();
-    for (auto& entity : nativeView)
+    std::vector<entt::entity> nativeEntities;
     {
-        auto& nsc = nativeView.get<NativeScriptComponent>(entity);
+        auto nativeView = m_registry.view<NativeScriptComponent>();
+        nativeEntities.assign(nativeView.begin(), nativeView.end());
+    }
+
+    for (const entt::entity entity : nativeEntities)
+    {
+        if (!m_registry.valid(entity) || !m_registry.all_of<NativeScriptComponent>(entity)) continue;
+        auto& nsc = m_registry.get<NativeScriptComponent>(entity);
+
         if (!nsc.instance && nsc.factory)
         {
             nsc.instance = nsc.factory();
+            nsc.initialize = false;
             if (nsc.instance) loadScriptFields(nsc, *nsc.instance);
         }
-        if (!nsc.instance) continue;
+        if (!nsc.instance || nsc.initialize) continue;
 
         Entity e(entity, this);
-        if (!nsc.initialize) { nsc.instance->onInit(e); nsc.initialize = true; }
+        nsc.initialize = true;
+        nsc.instance->onInit(e);
+    }
+
+    for(const entt::entity entity : nativeEntities)
+    {
+        if (!m_registry.valid(entity) || !m_registry.all_of<NativeScriptComponent>(entity)) continue;
+        auto& nsc = m_registry.get<NativeScriptComponent>(entity);
+        if (!nsc.instance || !nsc.initialize) continue;
+
+        Entity e(entity, this);
         nsc.instance->onUpdate(e, deltaTime);
     }
     FALU_PROFILE_END(profNative);

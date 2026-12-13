@@ -711,6 +711,14 @@ public:
             renderer->setViewProjection(
                 m_editorCamera.getView(), m_editorCamera.getProjection());
             scene->onRender(false);
+
+            // グリッドを3D空間に描画
+            if (m_sceneView.isGridVisible())
+            {
+                FaluEngine::GPUScope gridScope(renderer->getGPUProfiler(), renderer->getContext(), "Grid");
+                renderer->drawGrid();
+            }
+
             renderer->endOffscreen();
         }
         // SceneViewRender

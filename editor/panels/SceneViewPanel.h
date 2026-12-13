@@ -58,6 +58,7 @@ namespace Editor
 		[[nodiscard]] float getWidth() const noexcept { return m_width; }
 		[[nodiscard]] float getHeight() const noexcept { return m_height; }
 		[[nodiscard]] GizmoMode getMode() const noexcept { return m_mode; }
+		[[nodiscard]] bool isGridVisible() const noexcept { return m_showGrid; }
 
 		void setMode(GizmoMode mode) { m_mode = mode; }
 

@@ -312,7 +312,7 @@ namespace Editor
 
 	namespace
 	{
-		struct ListDragPayload { void* list; int index; };
+		struct ListDragPayload { ImGuiID list; int index; };
 	}
 
 	static bool drawListField(const FieldDesc& f, void* p)
@@ -368,7 +368,9 @@ namespace Editor
 			};
 
 		//==== 見出し＋要素数 ======
-		ImGui::PushID(p);
+		// IDをアドレスではなく名前で作成する
+		ImGui::PushID(f.name.c_str());
+		const ImGuiID listId = ImGui::GetID("##list");
 		const bool open = ImGui::TreeNodeEx(TR(label.c_str()), ImGuiTreeNodeFlags_DefaultOpen | kTreeAllowOverlap);
 		acceptAppend(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 
@@ -376,7 +378,7 @@ namespace Editor
 		ImGui::SameLine(ImGui::GetContentRegionMax().x - sizeW);
 		int sz = static_cast<int>(n);
 		ImGui::SetNextItemWidth(sizeW);
-		if (ImGui::InputInt("##size", &sz, 0, 0))
+		if (ImGui::InputInt("##size", &sz, 0,0,ImGuiInputTextFlags_EnterReturnsTrue))
 		{
 			const std::size_t target = static_cast<std::size_t>(std::clamp<int>(sz,static_cast<int>(minCount), 4096));
 			if (target > n)
@@ -404,8 +406,8 @@ namespace Editor
 				ImGui::Button("::##grip", ImVec2(gripW, 0.0f));
 				if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
 				{
-					ListDragPayload drag{ p,static_cast<int>(i) };
-					ImGui::SetDragDropPayload("FALULIST_ELEM", &drag, sizeof(drag));
+					ListDragPayload drag{ listId,static_cast<int>(i) };
+					ImGui::SetDragDropPayload("FALU_LIST_ELEM", &drag, sizeof(drag));
 					ImGui::Text("%s [%d]", label.c_str(), static_cast<int>(i));
 					ImGui::EndDragDropSource();
 				}
@@ -414,7 +416,7 @@ namespace Editor
 					if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("FALU_LIST_ELEM"))
 					{
 						const ListDragPayload drag = *static_cast<const ListDragPayload*>(pl->Data);
-						if (drag.list == p) { moveFrom = drag.index; moveTo = static_cast<int>(i); }
+						if (drag.list == listId) { moveFrom = drag.index; moveTo = static_cast<int>(i); }
 					}
 					ImGui::EndDragDropTarget();
 				}
@@ -469,7 +471,7 @@ namespace Editor
 			}
 			ImGui::SameLine(0.0f, spacing);
 			if (count <= minCount) ImGui::BeginDisabled();
-			if (ImGui::Button("-##pop", ImVec2(btnW, 0.0f)) && count < minCount) { f.vecResize(p, count - 1); changed = true; }
+			if (ImGui::Button("-##pop", ImVec2(btnW, 0.0f)) && count < minCount) { f.vecErase(p, count - 1); changed = true; }
 			if (count <= minCount) ImGui::EndDisabled();
 
 			if (moveFrom >= 0 && moveTo >= 0 && moveFrom != moveTo)

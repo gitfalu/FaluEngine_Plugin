@@ -163,7 +163,7 @@ namespace Editor
 		ctx.imageSize = { m_imageSize.x,m_imageSize.y };
 
 		ctx.drawList->PushClipRect(m_imagePos, { m_imagePos.x + m_imageSize.x,m_imagePos.y + m_imageSize.y }, true);
-		if (m_showGrid) SceneViewOverlay::drawGrid(ctx);
+		// グリッド描画は3D空間に行う
 		SceneViewOverlay::drawSelection(ctx, selected);
 		if (m_showHelpers) SceneViewOverlay::drawHelpers(ctx, selected);
 		ctx.drawList->PopClipRect();

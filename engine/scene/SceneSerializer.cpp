@@ -71,35 +71,7 @@ namespace FaluEngine
 	
 	bool SceneSerializer::serialize(const std::string& path) const
 	{
-		json root;
-		root["scene"] = m_scene.getName();
-		root["version"] = "1.0";
-		root["entities"] = json::array();
-
-		std::vector<entt::entity> orderedEntities;
-		std::function<void(entt::entity)> visit = [&](entt::entity e) {
-			orderedEntities.push_back(e);
-			if (m_scene.registry().all_of<RelationshipComponent>(e))
-			{
-				auto& rel = m_scene.registry().get<RelationshipComponent>(e);
-				for (auto& child : rel.children)
-					visit(child);
-			}
-			};
-		for (auto rootOrd : m_scene.getRootOrder())
-		{
-			visit(rootOrd);
-		}
-
-		std::unordered_map<entt::entity, uint32_t> entityToId;
-		uint32_t idCounter = 0;
-		for (auto entity : orderedEntities)
-			entityToId[entity] = idCounter++;
-
-		for (auto entity : orderedEntities)
-		{
-			root["entities"].push_back(entityToJson(m_scene, entity, entityToId));
-		}
+		const json root = buildJson();
 
 		auto fullPath = PathResolver::resolve(path);
 		std::filesystem::create_directories(
@@ -112,7 +84,7 @@ namespace FaluEngine
 		}
 
 		file << root.dump(4);
-		LOG_INFO("SceneSerializer: saved '{}' ({} entities)", path, orderedEntities.size());
+		LOG_INFO("SceneSerializer: saved '{}' ({} entities)", path, root["entities"].size());
 
 		return true;
 	}	
@@ -141,39 +113,24 @@ namespace FaluEngine
 			return false;
 		}
 
-		std::vector<entt::entity> toDestroy;
+		return applyJson(root, path);
+	}
+
+	std::string SceneSerializer::serializeToString() const
+	{
+		return buildJson().dump();
+	}
+
+	bool SceneSerializer::deserializeFromString(const std::string& jsonText)
+	{
+		json root = json::parse(jsonText, nullptr, false);
+		if(root.is_discarded())
 		{
-			auto existing = m_scene.registry().view<TagComponent>();
-			toDestroy.reserve(existing.size());
-			for (auto entity : existing)
-				toDestroy.push_back(entity);
+			LOG_ERROR("SceneSerializer: JSON parse error (in-memory snapshot)");
+			return false;
 		}
 
-		for (auto entity : toDestroy)
-		{
-			if (!m_scene.registry().valid(entity)) continue;
-			Entity e(entity, &m_scene);
-			m_scene.destroyEntity(e);
-		}
-
-		m_scene.clearRootOrder();
-
-		std::unordered_map<uint32_t, entt::entity> idMap;
-		// restoration
-		for (const auto& entityJson : root["entities"])
-		{
-			entityFromJson(m_scene, entityJson, idMap,/*regenerateUuid*/ false);
-		}
-		// 親子関係の復元
-		restoreHierarchy(m_scene, root["entities"],idMap);
-		if (auto* renderer = static_cast<DX11Renderer*>(getActiveRenderer()))
-		{
-			rebuildAllPendingTerrains(m_scene, renderer->getDevice());
-		}
-
-		LOG_INFO("SceneSerializer: loaded '{}' ({} entities)", 
-			path, root["entities"].size());
-		return true;
+		return applyJson(root, "<memory>");
 	}
 
 	nlohmann::json SceneSerializer::entityToJson(Scene& scene, entt::entity entity, std::unordered_map<entt::entity, uint32_t>& entityToId)
@@ -648,5 +605,82 @@ namespace FaluEngine
 			Entity parent(itParent->second, &scene);
 			child.setParent(parent);
 		}
+	}
+	nlohmann::json SceneSerializer::buildJson() const
+	{
+		json root;
+		root["scene"] = m_scene.getName();
+		root["version"] = "1.0";
+		root["entities"] = json::array();
+
+		std::vector<entt::entity> orderedEntities;
+		std::function<void(entt::entity)> visit = [&](entt::entity e) {
+			orderedEntities.push_back(e);
+			if (m_scene.registry().all_of<RelationshipComponent>(e))
+			{
+				auto& rel = m_scene.registry().get<RelationshipComponent>(e);
+				for (auto& child : rel.children)
+					visit(child);
+			}
+			};
+		for (auto rootOrd : m_scene.getRootOrder())
+		{
+			visit(rootOrd);
+		}
+
+		std::unordered_map<entt::entity, uint32_t> entityToId;
+		uint32_t idCounter = 0;
+		for (auto entity : orderedEntities)
+			entityToId[entity] = idCounter++;
+
+		for (auto entity : orderedEntities)
+		{
+			root["entities"].push_back(entityToJson(m_scene, entity, entityToId));
+		}
+
+		return root;
+	}
+	bool SceneSerializer::applyJson(const nlohmann::json& root, const std::string& label)
+	{
+		const auto entitiesIt = root.find("entities");
+		if (entitiesIt == root.end() || !entitiesIt->is_array())
+		{
+			LOG_ERROR("SceneSerializer: '{}' has no entity list", label);
+			return false;
+		}
+
+		std::vector<entt::entity> toDestroy;
+		{
+			auto existing = m_scene.registry().view<TagComponent>();
+			toDestroy.reserve(existing.size());
+			for (auto entity : existing)
+				toDestroy.push_back(entity);
+		}
+
+		for (auto entity : toDestroy)
+		{
+			if (!m_scene.registry().valid(entity)) continue;
+			Entity e(entity, &m_scene);
+			m_scene.destroyEntity(e);
+		}
+
+		m_scene.clearRootOrder();
+
+		std::unordered_map<uint32_t, entt::entity> idMap;
+		// restoration
+		for (const auto& entityJson : root["entities"])
+		{
+			entityFromJson(m_scene, entityJson, idMap,/*regenerateUuid*/ false);
+		}
+		// 親子関係の復元
+		restoreHierarchy(m_scene, root["entities"], idMap);
+		if (auto* renderer = static_cast<DX11Renderer*>(getActiveRenderer()))
+		{
+			rebuildAllPendingTerrains(m_scene, renderer->getDevice());
+		}
+
+		LOG_INFO("SceneSerializer: loaded '{}' ({} entities)",
+			label, root["entities"].size());
+		return true;
 	}
 }

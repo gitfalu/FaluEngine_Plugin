@@ -120,6 +120,16 @@ struct FALU_GRAPHICS_API ShadowSettingsCB
     float shadowNormalBias = 1.0f;
 };
 
+/// @brief シーンビュー用グリッド描画定数
+struct FALU_GRAPHICS_API GridCB
+{
+    glm::mat4 viewProj = glm::mat4(1.0f);
+    glm::vec3 cameraPos = glm::vec3(0.0f);
+    float extent = 100.0f;
+    float step = 1.0f;
+    float pad[3] = {};
+};
+
 /// @brief スカイボックス定数バッファ
 struct FALU_GRAPHICS_API SkyCB
 {
@@ -263,6 +273,8 @@ public:
         const SkySettingsCB& settings,
         ID3D11ShaderResourceView* srv = nullptr);
 
+    /// @brief グリッド描画を深度テストを入れて行う
+    void drawGrid();
 
     void setClearColor(float r, float g, float b, float a = 1.0f) {
         m_clearColor[0] = r; m_clearColor[1] = g;
@@ -371,11 +383,11 @@ private:
     bool createDepthStencilView();
     bool createShaders(const std::filesystem::path& vsPath,const std::filesystem::path& psPath);
     bool createDefaultStates();
+    bool createGridResources();
 
     void updateViewport();
 
     void restoreMainRenderTarget();
-    void drawGrid(const glm::mat4& view, const glm::mat4& proj, float gridSize = 50.0f);
 
 private:
     ComPtr<ID3D11Device>            m_device;
@@ -431,6 +443,12 @@ private:
     ComPtr<ID3D11Texture2D> m_brdfLutTexture;
     ComPtr<ID3D11RenderTargetView> m_brdfLutRTV;
     ComPtr<ID3D11ShaderResourceView> m_brdfLutSRV;
+
+    // Grid
+    ComPtr<ID3D11VertexShader> m_gridVS;
+    ComPtr<ID3D11PixelShader> m_gridPS;
+    ComPtr<ID3D11Buffer> m_gridCB;
+    bool m_gridCreateTried = false;
 
     // SkySphere
     ComPtr<ID3D11VertexShader> m_skyVS;
