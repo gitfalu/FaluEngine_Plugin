@@ -80,6 +80,7 @@ namespace FaluEngine {
         void collectLights(class DX11Renderer* renderer, bool useOwnCamera);
         void renderMeshes(class DX11Renderer* renderer);
         void renderSky(class DX11Renderer* renderer);
+        void renderPostProcess(class DX11Renderer* renderer);
         void renderUI(class DX11Renderer* renderer);
         void updateUILayout(DX11Renderer* renderer);
         void updateUIInteraction();

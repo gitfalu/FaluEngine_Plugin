@@ -49,7 +49,7 @@ public:
     [[nodiscard]] IRenderer* getRenderer() const noexcept { return m_renderer.get(); }
     [[nodiscard]] ImGuiLayer& getImGuiLayer() noexcept { return m_imguiLayer; }
     [[nodiscard]] static EventBus& getEventBus() noexcept;
-        [[nodiscard]] static SceneManager& getSceneManager() noexcept;
+    [[nodiscard]] static SceneManager& getSceneManager() noexcept;
     [[nodiscard]] bool isRunning()             const noexcept { return m_running; }
     void quit() noexcept { m_running = false; }
 

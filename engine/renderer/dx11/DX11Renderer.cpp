@@ -1305,6 +1305,21 @@ void DX11Renderer::restoreMainRenderTarget()
     }
 }
 
+void DX11Renderer::applyPostProcess(const PostProcessParams& params)
+{
+    if (m_postProcessFailed) return;
+    if (m_postProcess)
+    {
+        m_postProcess = std::make_unique<PostProcessPass>();
+        if (!m_postProcess->init(m_device.Get()))
+        {
+            LOG_WARN("PostProcess unavailable: shaders failed to initialize");
+            m_postProcessFailed = true;
+            return;
+        }
+    }
+}
+
 void DX11Renderer::drawGrid()
 {
     if (!m_gridCreateTried)

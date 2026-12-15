@@ -22,6 +22,7 @@
 #include "audio/AudioEngine.h"
 #include "audio/AudioClip.h"
 #include "core/Profiler.h"
+#include "scene/PostProcessComponent.h"
 
 #include <cmath>
 #include <vector>
@@ -288,6 +289,7 @@ void Scene::onRender(bool useOwnCamera) {
     //-各種描画処理
     renderMeshes(renderer);
     renderSky(renderer);
+    renderPostProcess(renderer);
     if (useOwnCamera)
     {
         updateUIInteraction();
@@ -719,6 +721,31 @@ void Scene::renderSky(DX11Renderer* renderer)
 
         break;
     }
+}
+
+void Scene::renderPostProcess(DX11Renderer* renderer)
+{
+    const PostProcessComponent* pp = nullptr;
+    for (auto e : m_registry.view<PostProcessComponent>())
+    {
+        const auto& c = m_registry.get<PostProcessComponent>(e);
+        if (c.enabled) { pp = &c; break; }
+    }
+    if (!pp) return;
+
+    FALU_RENDER_SCOPE(renderer, "PostProcess");
+
+    PostProcessParams params;
+    params.bloom = pp->bloom;
+    params.bloomThreshold = pp->bloomThreshold;
+    params.bloomIntensity = pp->bloomIntensity;
+    params.fxaa = pp->fxaa;
+    params.exposure = pp->exposure;
+    params.contrast = pp->contrast;
+    params.saturation = pp->saturation;
+    params.vignetteIntensity = pp->vignetteIntensity;
+    params.vignetteSmoothness = pp->vignetteSmoothness;
+    renderer->applyPostProcess(params);
 }
 
 void Scene::renderUI(DX11Renderer* renderer)

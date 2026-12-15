@@ -19,6 +19,7 @@
 #include "RenderTexture.h"
 #include "ShadowMap.h"
 #include "GPUProfiler.h"
+#include "PostProcessPass.h"
 #include "EnvironmentMap.h"
 #include "asset/loaders/ShaderLoader.h"
 #include "asset/loaders/MaterialLoader.h"
@@ -275,6 +276,9 @@ public:
 
     /// @brief グリッド描画を深度テストを入れて行う
     void drawGrid();
+    /// @brief ポストプロセスを適用する。対象は現在のレンダーターゲットビュー
+    /// @param params 
+    void applyPostProcess(const PostProcessParams& params);
 
     void setClearColor(float r, float g, float b, float a = 1.0f) {
         m_clearColor[0] = r; m_clearColor[1] = g;
@@ -389,6 +393,7 @@ private:
 
     void restoreMainRenderTarget();
 
+
 private:
     ComPtr<ID3D11Device>            m_device;
     ComPtr<ID3D11DeviceContext>     m_context;
@@ -449,6 +454,10 @@ private:
     ComPtr<ID3D11PixelShader> m_gridPS;
     ComPtr<ID3D11Buffer> m_gridCB;
     bool m_gridCreateTried = false;
+
+    // PostProcess(初回使用時に作成を行う)
+    std::unique_ptr<PostProcessPass> m_postProcess;
+    bool m_postProcessFailed = false;
 
     // SkySphere
     ComPtr<ID3D11VertexShader> m_skyVS;
