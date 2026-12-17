@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <FaluEngine/Localization.h>
 #include "scene/SceneManager.h"
+#include "scene/PrimitiveFactory.h"
 #include <imgui.h>
 
 namespace Editor
@@ -35,6 +36,24 @@ namespace Editor
 			{
 				scene->createEntity("New Entity");
 				FaluEngine::SceneManager::get().markDirty();
+			}
+
+			if (ImGui::BeginMenu(TR("3D Object")))
+			{
+				constexpr FaluEngine::PrimitiveType kTypes[] = {
+					FaluEngine::PrimitiveType::Cube,FaluEngine::PrimitiveType::Sphere,
+					FaluEngine::PrimitiveType::Capsule,FaluEngine::PrimitiveType::Cylinder,
+					FaluEngine::PrimitiveType::Plane
+				};
+				for (auto type : kTypes)
+				{
+					if (ImGui::MenuItem(FaluEngine::primitiveDisplayName(type)))
+					{
+						FaluEngine::createPrimitiveEntity(*scene, type, true);
+						FaluEngine::SceneManager::get().markDirty();
+					}
+				}
+				ImGui::EndMenu();
 			}
 
 			if (ImGui::BeginMenu(TR("Instantiate Prefab")))

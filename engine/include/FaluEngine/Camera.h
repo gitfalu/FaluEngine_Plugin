@@ -45,6 +45,15 @@ namespace FaluEngine {
 		[[nodiscard]] const glm::vec3& getUp() const noexcept { return m_up; }
 
 		void setPosition(const glm::vec3& pos) { m_position = pos; recalculate(); }
+
+		void SetPose(const glm::vec3& pos,float pitchDeg,float yawDeg) 
+		{
+			m_position = pos;
+			m_pitch = glm::clamp(pitchDeg, -89.0f, 89.0f);
+			m_yaw = yawDeg;
+			recalculate();
+		}
+
 		void setYaw(float yaw) { m_yaw = yaw; recalculate(); }
 		void setPitch(float pitch) { m_pitch = glm::clamp(pitch, -89.0f, 89.0f); recalculate(); }
 

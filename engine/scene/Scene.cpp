@@ -119,8 +119,18 @@ void Scene::destroyEntity(Entity entity) {
 void Scene::onUpdate(float deltaTime) {
     
     FALU_PROFILE_BEGIN(profPhysics, "Physics");
-    PhysicsSystem::get().step(deltaTime);
-    PhysicsSystem::get().syncTransforms(*this);
+    {
+        auto& physics = PhysicsSystem::get();
+        const bool hasBodies = physics.hasBodies();
+        if (hasBodies) physics.syncKinematicBodies(*this, deltaTime);
+        physics.step(deltaTime);
+        if (hasBodies)
+        {
+            physics.syncTransforms(*this);
+            updateWorldMatrices();
+            physics.dispatchContactEvents();
+        }
+    }
     FALU_PROFILE_END(profPhysics);
 
     //==== メッシュ変形シミュレーション(水面など) =====
@@ -533,11 +543,22 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
                 static_cast<float>(renderer->getWidth()) /
                 static_cast<float>(renderer->getHeight());
 
-            // カメラの情報に座標などの情報を更新
-            glm::vec3 euler = t.getEulerDegrees();
-            cam.camera.setPosition(t.position);
-            cam.camera.setPitch(euler.x);
-            cam.camera.setYaw(euler.y);
+            // カメラの情報に座標などの情報を更新,ワールド空間のトランスフォームを仕様
+            {
+                const glm::vec3 worldPos = glm::vec3(t.worldMatrix[3]);
+                glm::vec3 axisX(t.worldMatrix[0]), axisY(t.worldMatrix[1]), axisZ(t.worldMatrix[2]);
+                const float lx = glm::length(axisX), ly = glm::length(axisY), lz = glm::length(axisZ);
+                glm::vec3 euler = t.getEulerDegrees();
+                if (lx > 1e-6f && ly > 1e-6f && lz > 1e-6f)
+                {
+                    const glm::quat worldRot = glm::normalize(glm::quat_cast(
+                        glm::mat3(axisX / lx, axisY / ly, axisZ / lz)));
+
+                    euler = TransformComponent::quatToEulerClosest(worldRot, euler);
+                }
+                cam.camera.SetPose(worldPos, euler.x, euler.y);
+            }
+
             
             if (std::abs(aspect - cam.camera.getAspectRatio()) > 0.001f) {
                 cam.camera.setPerspective(

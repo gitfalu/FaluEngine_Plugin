@@ -2,6 +2,7 @@
 #include "core/Logger.h"
 #include "renderer/dx11/DX11Renderer.h"
 #include "core/PathResolver.h"
+#include "PrimitiveMeshBuilder.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
@@ -162,8 +163,63 @@ namespace FaluEngine {
         }
     }
 
-std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* device) {
-    
+    static std::shared_ptr<MeshAsset> createBuiltinMesh(const std::string& path, ID3D11Device* device)
+    {
+        PrimitiveType type;
+        if (!parseBuiltinMeshPath(path, type))
+        {
+            LOG_ERROR("MeshLoader: unknown builtin mesh '{}'", path);
+            return nullptr;
+        }
+
+        const PrimitiveMeshData data = buildPrimitiveMesh(type);
+        auto asset = std::make_shared<MeshAsset>();
+        asset->vertices.reserve(data.vertices.size());
+        for (const auto& src : data.vertices)
+        {
+            Vertex v{};
+            v.position = src.position;
+            v.color = { 1.0f,1.0f,1.0f,1.0f };
+            v.uv = src.uv;
+            v.normal = src.normal;
+            v.tangent = src.tangent;
+            v.bitangent = src.bitangent;
+            asset->vertices.push_back(v);
+        }
+
+        asset->indices = data.indices;
+        asset->subMeshes.push_back({ 0u,static_cast<uint32_t>(asset->indices.size()) });
+
+        if (device)
+        {
+            D3D11_BUFFER_DESC vbd = {};
+            vbd.ByteWidth = static_cast<UINT>(sizeof(Vertex) * asset->vertices.size());
+            vbd.Usage = D3D11_USAGE_IMMUTABLE;
+
+            vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA vData = {};
+            vData.pSysMem = asset->vertices.data();
+            device->CreateBuffer(&vbd, &vData, &asset->vertexBuffer);
+
+            D3D11_BUFFER_DESC ibd = {};
+            ibd.ByteWidth = static_cast<UINT>(sizeof(uint32_t) * asset->indices.size());
+            ibd.Usage = D3D11_USAGE_IMMUTABLE;
+            ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA iData = {};
+            iData.pSysMem = asset->indices.data();
+            device->CreateBuffer(&ibd, &iData, &asset->indexBuffer);
+        }
+
+        LOG_INFO("MeshLoader: created builtin '{}' ({} vertices, {} indices)",
+            path, asset->vertices.size(), asset->indices.size());
+        return asset;
+    }
+
+std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* device) 
+{
+    if (isBuiltinMeshPath(path))
+        return createBuiltinMesh(path, device);
+
     const auto fullPath = PathResolver::resolve(path);
     if (!std::filesystem::exists(fullPath))
     {

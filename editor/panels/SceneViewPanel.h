@@ -74,6 +74,7 @@ namespace Editor
 
 		bool m_showGrid = false;
 		bool m_showHelpers = true;
+		bool m_showColliders = true;
 
 		bool m_clickPending = false;
 		ImVec2 m_clickStart = { 0.0f,0.0f };

@@ -58,6 +58,8 @@ namespace Editor
 		ImGui::Checkbox(TR("Grid"), &m_showGrid);
 		ImGui::SameLine();
 		ImGui::Checkbox(TR("Helpers"), &m_showHelpers);
+		ImGui::SameLine();
+		ImGui::Checkbox(TR("Colliders"), &m_showColliders);
 
 		ImGui::PopStyleVar();
 
@@ -166,6 +168,7 @@ namespace Editor
 		// グリッド描画は3D空間に行う
 		SceneViewOverlay::drawSelection(ctx, selected);
 		if (m_showHelpers) SceneViewOverlay::drawHelpers(ctx, selected);
+		if (m_showColliders) SceneViewOverlay::drawColliders(ctx, selected);
 		ctx.drawList->PopClipRect();
 	}
 

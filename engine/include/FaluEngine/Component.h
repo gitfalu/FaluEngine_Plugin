@@ -15,6 +15,7 @@
 #include "FaluEngine/LightTypes.h"
 #include "FaluEngine/AudioTypes.h"
 #include "FaluEngine/Entity.h"
+#include "FaluEngine/CollisionInfo.h"
 #include <random>
 #include <limits>
 #include <cmath>
@@ -52,6 +53,7 @@ inline uint64_t generateUUID()
 struct TagComponent {
     std::string name;
     std::string category = "Untagged";
+    int layer = 0; // 0..31の物理衝突レイヤー
     explicit TagComponent(std::string n = "Entity") : name(std::move(n)) {}
 };
 

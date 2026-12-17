@@ -30,6 +30,10 @@ namespace Editor::SceneViewOverlay
 	/// @param ctx 
 	/// @param selected 
 	void drawSelection(const Context& ctx, entt::entity selected);
+	/// @brief 選択オブジェクトのコライダー表示
+	/// @param ctx 
+	/// @param selcted 
+	void drawColliders(const Context& ctx, entt::entity selected);
 	/// @brief ヘルパー表示
 	/// @param ctx 
 	/// @param selected 

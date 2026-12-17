@@ -61,6 +61,12 @@ namespace Editor
 		if (ImGui::InputText(TR("Category (Tag)"), catbuf, sizeof(catbuf)))
 			tag.category = catbuf;
 
+		//===== 物理の衝突レイヤー
+		{
+			ImGui::SetNextItemWidth(150.0f);
+			ImGui::SliderInt(TR("Layer"), &tag.layer, 0, 31);
+		}
+
 		//== Prefab ===
 		{
 			FaluEngine::Entity prefabEntity(selected, scene);
@@ -324,18 +330,79 @@ namespace Editor
 			if (ImGui::Combo("Body Type", &bodyType, bodyTypes, 3))
 				rb.bodyType = static_cast<FaluEngine::BodyType>(bodyType);
 
-			const char* shapes[] = { "Box","Sphere","Capsule" };
-			int shape = static_cast<int>(rb.shape);
-			if (ImGui::Combo(TR("Shape"), &shape, shapes, 3))
-				rb.shape = static_cast<FaluEngine::ColliderShape>(shape);
+			// 地形はTerrain側で管理を行うため表示しない
+			if (rb.shape == FaluEngine::ColliderShape::HeightField)
+			{
+				ImGui::TextDisabled("%s", TR("Shape: HeightField (managed by Terrain)"));
+			}
+			else
+			{
+				struct ShapeItem { const char* label; FaluEngine::ColliderShape shape; };
+				static const ShapeItem kShapes[] = {
+					{"Box", FaluEngine::ColliderShape::Box},
+					{"Sphere", FaluEngine::ColliderShape::Sphere},
+					{"Capsule", FaluEngine::ColliderShape::Capsule},
+					{"Cylinder", FaluEngine::ColliderShape::Cylinder},
+					{"ConvexHull", FaluEngine::ColliderShape::ConvexHull},
+					{"Mesh", FaluEngine::ColliderShape::Mesh},
+				};
+				int current = 0;
+				for (int i = 0; i < IM_ARRAYSIZE(kShapes); ++i)
+				{
+					if (kShapes[i].shape == rb.shape) current = i;
+				}
+
+				if (ImGui::BeginCombo(TR("Shape"), kShapes[current].label))
+				{
+					for (int i = 0; i < IM_ARRAYSIZE(kShapes); ++i)
+					{
+						const bool selectedItem = (i == current);
+						if (ImGui::Selectable(kShapes[i].label, selectedItem))
+							rb.shape = kShapes[i].shape;
+						if (selectedItem) ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+			}
 
 			if (rb.shape == FaluEngine::ColliderShape::Box)
 				ImGui::DragFloat3(TR("half Extents"), glm::value_ptr(rb.halfExtents),0.01f,0.01f,100.0f);
 			if (rb.shape == FaluEngine::ColliderShape::Sphere || 
-				rb.shape == FaluEngine::ColliderShape::Capsule)
+				rb.shape == FaluEngine::ColliderShape::Capsule ||	
+				rb.shape == FaluEngine::ColliderShape::Cylinder)
 				ImGui::DragFloat(TR("Radius"), &rb.radius, 0.01f, 0.01f, 100.0f);
 			if (rb.shape == FaluEngine::ColliderShape::Capsule)
+			{
+				ImGui::DragFloat(TR("Height (cylinder part)"), &rb.height, 0.01f, 0.01f, 100.0f);
+				ImGui::SameLine(); ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TR("Capsule total height = Height + Radius * 2"));
+			}
+			if (rb.shape == FaluEngine::ColliderShape::Cylinder)
 				ImGui::DragFloat(TR("Height"), &rb.height, 0.01f, 0.01f, 100.0f);
+			
+			if (rb.shape == FaluEngine::ColliderShape::ConvexHull || rb.shape == FaluEngine::ColliderShape::Mesh)
+			{
+				const bool hasMesh = scene->registry().all_of<FaluEngine::MeshComponent>(entity) &&
+					!scene->registry().get<FaluEngine::MeshComponent>(entity).meshPath.empty();
+				if (!hasMesh)
+					ImGui::TextColored({ 1.0f,0.6f,0.2f,1.0f }, "%s", TR("This shape needs a MeshComponent with a mesh."));
+				if (rb.shape == FaluEngine::ColliderShape::Mesh && rb.bodyType == FaluEngine::BodyType::Dynamic)
+					ImGui::TextColored({ 1.0f,0.6f,0.2f,1.0f }, "%s", TR("Mesh colliders cannot be Dynamic (will be Static).Use Convex Hull."));
+			}
+
+			if (rb.shape != FaluEngine::ColliderShape::HeightField)
+			{
+				ImGui::DragFloat3(TR("Center"), glm::value_ptr(rb.center), 0.01f);
+				ImGui::Checkbox(TR("Scale With Transform"), &rb.scaleWithTransform);
+			}
+
+			ImGui::Checkbox(TR("Is Trigger"), &rb.isTrigger);
+			if (rb.isTrigger)
+			{
+				ImGui::SameLine(); ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", TR("No physical response. onTriggetEnter/Stay/Exit are called on NativeScripts."));
+			}
 
 			ImGui::DragFloat(TR("Mass"), &rb.mass, 0.1f, 0.01f, 1000.0f);
 			ImGui::DragFloat(TR("Restitution"), &rb.restitution, 0.01f, 0.0f, 1.0f);

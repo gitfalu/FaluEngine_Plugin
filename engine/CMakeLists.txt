@@ -118,6 +118,7 @@ falu_add_engine_module(FaluGraphics
         asset/loaders/AnimationClip.cpp
         asset/loaders/MaterialLoader.cpp
         asset/loaders/MeshLoader.cpp
+        asset/loaders/PrimitiveMeshBuilder.cpp
         asset/loaders/ShaderLoader.cpp
         asset/loaders/SpriteAsset.cpp
         asset/loaders/SpriteSlicer.cpp
@@ -175,6 +176,7 @@ falu_add_engine_module(FaluScene
         scene/Component.cpp
         scene/ComponentRegistry.cpp
         scene/PostProcessRegistration.cpp
+        scene/PrimitiveFactory.cpp
         scene/PropJson.cpp
         scene/GameConfig.cpp
         scene/Prefab.cpp
@@ -212,6 +214,7 @@ falu_add_module_headers(FaluScene
             include/FaluEngine/ComponentRegistry.h
             include/FaluEngine/GameConfig.h
             include/FaluEngine/Prefab.h
+            include/FaluEngine/CollisionInfo.h
             include/FaluEngine/PropJson.h
             include/FaluEngine/ReplayRecorder.h
             include/FaluEngine/ActionEventLibrary.h

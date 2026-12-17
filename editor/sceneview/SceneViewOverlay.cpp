@@ -4,6 +4,7 @@
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Component.h"
 #include "asset/loaders/MeshLoader.h"
+#include "physics/RigidbodyComponent.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
@@ -240,6 +241,125 @@ namespace Editor::SceneViewOverlay
 		for (int i = 0; i < 8; ++i)
 			for (int bit = 0; bit < 3; ++bit)
 				if (!(i & (1 << bit))) line(ctx, p[i], p[i | (1 << bit)], kSelectionColor, 2.0f);
+	}
+
+	void drawColliders(const Context& ctx, entt::entity selected)
+	{
+		using namespace FaluEngine;
+		if (!ctx.scene) return;
+		auto& reg = ctx.scene->registry();
+
+		auto arc = [&](const glm::vec3& center, const glm::vec3& u, const glm::vec3& v, float radius,
+			float a0, float a1, ImU32 col, float th)
+			{
+				constexpr int kSeg = 16;
+				glm::vec3 prev = center + (u * std::cos(a0) + v * std::sin(a0)) * radius;
+				for (int i = 0; i <= kSeg; ++i)
+				{
+					const float a = a0 + (a1 - a0) * static_cast<float>(i) / static_cast<float>(kSeg);
+					const glm::vec3 p = center + (u * std::cos(a) + v * std::sin(a)) * radius;
+					line(ctx, prev, p, col, th);
+					prev = p;
+				}
+			};
+		for (auto e : reg.view<TransformComponent, RigidbodyComponent>())
+		{
+			const auto& rb = reg.get<RigidbodyComponent>(e);
+			const glm::mat4& w = reg.get<TransformComponent>(e).worldMatrix;
+			const bool sel = (e == selected);
+			const float th = sel ? 2.0f : 1.0f;
+
+			ImU32 col;
+			if (rb.isTrigger) col = IM_COL32(90, 255, 130, 230);
+			else if (rb.bodyType == BodyType::Static) col = IM_COL32(100, 170, 255, 210);
+			else if (rb.bodyType == BodyType::Kinematic) col = IM_COL32(245, 225, 90, 230);
+			else col = IM_COL32(255, 150, 70, 230);
+
+			const glm::vec3 right = axisOf(w, 0), up = axisOf(w, 1), fwd = axisOf(w, 2);
+			const glm::vec3 scl(glm::length(glm::vec3(w[0])), glm::length(glm::vec3(w[1])),glm::length(glm::vec3(w[2])));
+			const glm::vec3 s = rb.scaleWithTransform ? (glm::max)(glm::abs(scl), glm::vec3(1e-3f)) : glm::vec3(1.0f);
+			const glm::vec3 origin(w[3]);
+			const glm::vec3 centerW = origin + right * (rb.center.x * s.x) + up * (rb.center.y * s.y) + fwd * (rb.center.z * s.z);
+
+			switch (rb.shape)
+			{
+			case ColliderShape::Box:
+			{
+				const glm::vec3 he = rb.halfExtents * s;
+				glm::vec3 p[8];
+				for (int i = 0; i < 8; ++i)
+				{
+					p[i] = centerW
+						+ right * ((i & 1) ? he.x : -he.x)
+						+ up * ((i & 2) ? he.y : -he.y)
+						+ fwd * ((i & 4) ? he.z : -he.z);
+				} 
+				for (int i = 0; i < 8; ++i)
+				{
+					for (int bit = 0; bit < 3; ++bit)
+					{
+						if (!(i & (i << bit))) line(ctx, p[i], p[i | (1 << bit)], col, th);
+					}
+				}
+				break;
+			}
+			case ColliderShape::Sphere:
+			{
+				const float r = rb.radius * (std::max)({ s.x,s.y,s.z });
+				circle(ctx, centerW, right, up, r, col, th);
+				circle(ctx, centerW, right, fwd, r, col, th);
+				circle(ctx, centerW, up, fwd, r, col, th);
+				break;
+			}
+			case ColliderShape::Capsule:
+			{
+				const float r = rb.radius * (std::max)(s.x, s.z);
+				const float halfH = rb.radius * 0.5f * s.y;
+				const glm::vec3 top = centerW + up * halfH, bottom = centerW - up * halfH;
+				circle(ctx, top, right, fwd, r, col, th);
+				circle(ctx, bottom, right, fwd, r, col, th);
+
+				constexpr float kPi = glm::pi<float>();
+				arc(top,	right,	up,		r, 0.0f, kPi, col, th);
+				arc(top,	fwd,	up,		r, 0.0f, kPi, col, th);
+				arc(bottom, right,	-up,	r, 0.0f, kPi, col, th);
+				arc(bottom, fwd,	-up,	r, 0.0f, kPi, col, th);
+				for (const glm::vec3& d : { right,-right,fwd,-fwd })
+				{
+					line(ctx, top + d * r, bottom + d * r, col, th);
+				}
+				break;
+			}
+			case ColliderShape::Cylinder:
+			{
+				const float r = rb.radius * (std::max)(s.x, s.z);
+				const float halfH = rb.height * 0.5f * s.y;
+				const glm::vec3 top = centerW + up * halfH, bottom = centerW - up * halfH;
+				circle(ctx, top, right, fwd, r, col, th);
+				circle(ctx, bottom, right, fwd, r, col, th);
+				for (const glm::vec3& d : { right,-right,fwd,-fwd })
+					line(ctx, top + d * r, bottom + d * r, col, th);
+				break;
+			}
+			case ColliderShape::ConvexHull:
+			case ColliderShape::Mesh:
+			{
+				if (!reg.all_of<MeshComponent>(e)) break;
+				const auto& mc = reg.get<MeshComponent>(e);
+				if (!mc.cachedMesh) break;
+				const Bounds b = meshLocalBounds(*mc.cachedMesh);
+				if (!b.valid()) break;
+				glm::vec3 p[8];
+				boundsCorners(b, w, p);
+				for (int i = 0; i < 8; ++i)
+					for (int bit = 0; bit < 3; ++bit)
+						if (!(i & (1 << bit))) line(ctx, p[i], p[i | (1 << bit)], col, th);
+				break;
+			}
+			case ColliderShape::HeightField:
+				break; // Terrainに任せる
+			}
+		}
 	}
 
 	void drawHelpers(const Context& ctx, entt::entity selected)

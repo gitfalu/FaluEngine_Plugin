@@ -17,6 +17,7 @@
 #include "simulation/RiverFlowComponent.h"
 #include "core/Logger.h"
 #include "core/PathResolver.h"
+#include <algorithm>
 #include "renderer/dx11/DX11Renderer.h"
 
 #include <nlohmann/json.hpp>
@@ -139,6 +140,7 @@ namespace FaluEngine
 		auto& tag = scene.registry().get<TagComponent>(entity);
 		entityJson["name"] = tag.name;
 		entityJson["category"] = tag.category;
+		entityJson["layer"] = tag.layer;
 		entityJson["id"] = entityToId[entity];
 
 		if (scene.registry().all_of<IDComponent>(entity))
@@ -191,7 +193,10 @@ namespace FaluEngine
 				{"mass",rb.mass},
 				{"restitution",rb.restitution},
 				{"friction",rb.friction},
-				{"useGravity",rb.useGravity}
+				{"useGravity",rb.useGravity},
+				{"center",vec3ToJson(rb.center)},
+				{"isTrigger",rb.isTrigger},
+				{"scaleWithTransform",rb.scaleWithTransform},
 			};
 		}
 
@@ -377,6 +382,7 @@ namespace FaluEngine
 
 		auto& tagComp = entity.getComponent<TagComponent>();
 		tagComp.category = entityJson.value("category", "Untagged");
+		tagComp.layer = std::clamp(entityJson.value("layer", 0), 0, 31);
 
 		if (!regenerateUuid && entityJson.contains("uuid"))
 			entity.getComponent<IDComponent>().uuid = entityJson["uuid"].get<uint64_t>();
@@ -431,6 +437,9 @@ namespace FaluEngine
 			rb.restitution = rj.value("restitution", 0.3f);
 			rb.friction = rj.value("friction", 1.0f);
 			rb.useGravity = rj.value("useGravity", true);
+			if (rj.contains("center")) rb.center = vec3FromJson(rj["center"]);
+			rb.isTrigger = rj.value("isTrigger", false);
+			rb.scaleWithTransform = rj.value("scaleWithTransform", false);
 		}
 
 		//======= Script =========

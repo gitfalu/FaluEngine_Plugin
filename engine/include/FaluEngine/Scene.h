@@ -73,8 +73,9 @@ namespace FaluEngine {
 
         void sampleAnimationPoses();
 
-    private:
+        /// @brief 親子関係を反映して全エンティティのTransformコンポーネントのワールドマトリクスを更新
         void updateWorldMatrices();
+    private:
         void renderShadowPass(class DX11Renderer* renderer,
             const glm::mat4& camView,const glm::mat4& camProj);
         void collectLights(class DX11Renderer* renderer, bool useOwnCamera);
