@@ -238,8 +238,14 @@ struct ButtonComponent
     glm::vec4 normalColor = { 1.0f,1.0f,1.0f,1.0f };
     glm::vec4 hoveredColor = { 0.9f,0.9f,0.9f,1.0f };
     glm::vec4 pressedColor = { 0.7f,0.7f,0.7f,1.0f };
+
+    bool focusable = true;
+    bool defaultFocus = false;
+
     bool isHovered = false;
     bool isPressed = false;
+    bool isFocused = false;
+    bool isSubmitting = false;
 };
 
 struct TextComponent

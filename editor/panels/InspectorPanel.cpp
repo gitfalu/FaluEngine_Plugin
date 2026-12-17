@@ -951,6 +951,8 @@ namespace Editor
 		auto& btn = scene->registry().get<FaluEngine::ButtonComponent>(entity);
 		{
 			ImGui::Checkbox(TR("Interactable"), &btn.interactable);
+			ImGui::Checkbox(TR("Focusable"), &btn.focusable);
+			ImGui::Checkbox(TR("DefaultFocus"), &btn.defaultFocus);
 			ImGui::ColorEdit4(TR("Normal Color"), &btn.normalColor.x);
 			ImGui::ColorEdit4(TR("Hovered Color"), &btn.hoveredColor.x);
 			ImGui::ColorEdit4(TR("Pressed Color"), &btn.pressedColor.x);
@@ -958,6 +960,7 @@ namespace Editor
 			ImGui::Separator();
 			ImGui::TextDisabled(TR("Hovered: %s"), btn.isHovered ? "true" : "false");
 			ImGui::TextDisabled(TR("Pressed: %s"), btn.isPressed ? "true" : "false");
+			ImGui::TextDisabled(TR("Focused: %s"), btn.isFocused ? "true" : "false");
 		}
 	}
 

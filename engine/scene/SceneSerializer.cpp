@@ -297,6 +297,8 @@ namespace FaluEngine
 			auto& btn = scene.registry().get<ButtonComponent>(entity);
 			entityJson["button"] = {
 				{"interactable",btn.interactable},
+				{"focusable",btn.focusable},
+				{"defaultFocus",btn.defaultFocus},
 				{"normalColor",vec4ToJson(btn.normalColor)},
 				{"hoveredColor",vec4ToJson(btn.hoveredColor)},
 				{"pressedColor",vec4ToJson(btn.pressedColor)}
@@ -527,6 +529,8 @@ namespace FaluEngine
 			auto& bj = entityJson["button"];
 			auto& btn = entity.addComponent<ButtonComponent>();
 			btn.interactable = bj.value("interactable", true);
+			btn.focusable = bj.value("focusable", true);
+			btn.defaultFocus = bj.value("defaultFocus", false);
 			btn.normalColor = vec4FromJson(bj["normalColor"]);
 			btn.hoveredColor = vec4FromJson(bj["hoveredColor"]);
 			btn.pressedColor = vec4FromJson(bj["pressedColor"]);

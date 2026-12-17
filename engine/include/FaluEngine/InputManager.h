@@ -5,6 +5,16 @@
 #include <glm/glm.hpp>
 
 namespace FaluEngine {
+	struct UINavInput
+	{
+		int dirX = 0;
+		int dirY = 0;
+		bool next = false;
+		bool prev = false;
+		bool submitPressed = false;
+		bool submitDown = false;
+	};
+
 	class FALU_CORE_API InputManager {
 	public:
 		static InputManager& get();
@@ -22,6 +32,11 @@ namespace FaluEngine {
 		[[nodiscard]] glm::vec2 getMousePosition() const noexcept { return m_mousePos; }
 		[[nodiscard]] glm::vec2 getMouseDelta() const noexcept { return m_mouseDelta; }
 		[[nodiscard]] float getScrollDelta() const noexcept { return m_scrollDelta; }
+
+		[[nodiscard]] UINavInput pollUINavInput() const;
+
+		void setUIInputEnabled(bool enabled) noexcept { m_uiInputEnabled = enabled; }
+		[[nodiscard]] bool isUIInputEnabled() const noexcept { return m_uiInputEnabled; }
 
 		void onKeyDown(uint16_t vkCode, bool repeat);
 		void onKeyup(uint16_t vkCode);
@@ -47,5 +62,6 @@ namespace FaluEngine {
 		glm::vec2 m_mouseDelta = { 0.0f,0.0f };
 		float m_scrollDelta = 0.0f;
 		bool m_firstMouse = true;
+		bool m_uiInputEnabled = true;
 	};
 }

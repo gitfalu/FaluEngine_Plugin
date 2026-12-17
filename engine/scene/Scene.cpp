@@ -25,6 +25,7 @@
 #include "scene/PostProcessComponent.h"
 
 #include <cmath>
+#include <limits>
 #include <vector>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -802,8 +803,8 @@ void Scene::renderUI(DX11Renderer* renderer)
             // Button所有時
             if (auto* btn = m_registry.try_get<ButtonComponent>(entity))
             {
-                finalColor = btn->isPressed ? btn->pressedColor : btn->isHovered ?
-                    btn->hoveredColor : btn->normalColor;
+                finalColor = (btn->isPressed || btn->isSubmitting) ? btn->pressedColor :
+                    (btn->isHovered || btn->isFocused) ? btn->hoveredColor : btn->normalColor;
             }
 
             // UIのコンポーネントを参照し位置やテクスチャを適用してドローコール
@@ -848,12 +849,102 @@ void Scene::updateUIInteraction()
     auto& im = InputManager::get();
     const bool mouseDown = im.isMouseButtonDown(MouseButton::Left);
     const bool mouseUp = im.isMouseButtonReleased(MouseButton::Left);
+    const bool mouseMoved = glm::length(im.getMouseDelta()) > 0.5f;
 
-    bool consumed = false;
+    auto fireClick = [&](entt::entity entity)
+        {
+            if (auto* sc = m_registry.try_get<ScriptComponent>(entity); sc && sc->instance)
+            {
+                Entity e(entity, this);
+                sc->instance->onClick(e);
+            }
+            if (auto* nsc = m_registry.try_get<NativeScriptComponent>(entity); nsc && nsc->instance)
+            {
+                Entity e(entity, this);
+                nsc->instance->onClick(e);
+            }
+        };
 
     // 手前から順に判定する
     auto canvases = UILayout::collectCanvases(m_registry);
     std::vector<entt::entity> order;
+
+    struct NavItem { entt::entity entity; glm::vec2 center; };
+    std::vector<NavItem> navItems;
+    for (auto canvasEntity : canvases)
+    {
+        const float scale = (std::max)(m_registry.get<CanvasComponent>(canvasEntity).scaleFactor, 0.0001f);
+        order.clear();
+        UILayout::collectDrawOrder(m_registry, canvasEntity, order);
+        for (auto entity : order)
+        {
+            auto* btn = m_registry.try_get<ButtonComponent>(entity);
+            if (!btn || !btn->interactable || !btn->focusable) continue;
+            const auto& rt = m_registry.get<RectTransformComponent>(entity);
+            navItems.push_back({ entity,rt.computedPosition * scale });
+        }
+    }
+
+    auto findNav = [&](entt::entity e) -> int
+        {
+            for (size_t i = 0; i < navItems.size(); ++i)
+                if (navItems[i].entity == e) return static_cast<int>(i);
+            return -1;
+        };
+
+    if (m_uiFocus != entt::null && findNav(m_uiFocus) < 0) m_uiFocus = entt::null;
+
+    const UINavInput nav = im.pollUINavInput();
+    const bool anyNavKey = nav.dirX != 0 || nav.dirY != 0 || nav.next || nav.prev || nav.submitPressed;
+
+    if (!navItems.empty() && anyNavKey)
+    {
+        int cur = findNav(m_uiFocus);
+        if (cur < 0)
+        {
+            cur = 0;
+            for (size_t i = 0; i < navItems.size(); ++i)
+                if (m_registry.get<ButtonComponent>(navItems[i].entity).defaultFocus) { cur = static_cast<int>(i); break; }
+            m_uiFocus = navItems[cur].entity;
+        }
+        else
+        {
+            const int count = static_cast<int>(navItems.size());
+            int next = cur;
+            if (nav.next) next = (cur + 1) % count;
+            else if (nav.prev) next = (cur + count - 1) % count;
+            else if (nav.dirX != 0 || nav.dirY != 0)
+            {
+                const glm::vec2 d = glm::normalize(
+                    glm::vec2(static_cast<float>(nav.dirX), static_cast<float>(nav.dirY)));
+                float best = (std::numeric_limits<float>::max)();
+                for (int i = 0; i < count; ++i)
+                {
+                    if (i == cur) continue;
+                    const glm::vec2 delta = navItems[i].center - navItems[cur].center;
+                    const float along = glm::dot(delta, d);
+                    if (along <= 1.0f) continue;
+                    const float perp = std::abs(delta.x * d.y - delta.y * d.x);
+                    const float score = along + 2.0f * perp;
+                    if (score < best) { best = score; next = i; }
+                }
+            }
+            m_uiFocus = navItems[next].entity;
+
+            if (nav.submitPressed)
+            {
+                if(auto* btn = m_registry.try_get<ButtonComponent>(m_uiFocus); btn && btn->interactable)
+                    fireClick(m_uiFocus);
+            }
+        }
+    }
+
+    for (auto entity : m_registry.view<ButtonComponent>())
+        m_registry.get<ButtonComponent>(entity).isSubmitting = nav.submitDown && entity == m_uiFocus;
+
+    // マウス
+    bool consumed = false;
+    bool mouseOverAny = false;
 
     for (auto cit = canvases.rbegin(); cit != canvases.rend(); ++cit)
     {
@@ -877,6 +968,12 @@ void Scene::updateUIInteraction()
 
             btn->isHovered = hit;
 
+            if (hit)
+            {
+                mouseOverAny = true;
+                if (mouseMoved && btn->focusable) m_uiFocus = entity;
+            }
+
             if(hit && mouseDown && !btn->isPressed)
             {
                 btn->isPressed = true;
@@ -885,24 +982,7 @@ void Scene::updateUIInteraction()
             else if(btn->isPressed && mouseUp)
             {
                 btn->isPressed = false;
-                if(hit && m_registry.all_of<ScriptComponent>(entity))
-                {
-                    auto& sc = m_registry.get<ScriptComponent>(entity);
-                    if (sc.instance)
-                    {
-                        Entity e(entity, this);
-                        sc.instance->onClick(e);
-                    }
-                }
-                if (hit && m_registry.all_of<NativeScriptComponent>(entity))
-                {
-                    auto& nsc = m_registry.get<NativeScriptComponent>(entity);
-                    if (nsc.instance)
-                    {
-                        Entity e(entity, this);
-                        nsc.instance->onClick(e);
-                    }
-                }
+                if (hit) fireClick(entity);
                 consumed = true;
             }
             else if (hit)
@@ -911,6 +991,11 @@ void Scene::updateUIInteraction()
             }
         }
     }
+
+    if (mouseMoved && !mouseOverAny) m_uiFocus = entt::null;
+
+    for (auto entity : m_registry.view<ButtonComponent>())
+        m_registry.get<ButtonComponent>(entity).isFocused = (entity == m_uiFocus);
 }
 
 //===== Prefab =======

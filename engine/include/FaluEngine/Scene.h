@@ -89,6 +89,7 @@ namespace FaluEngine {
         std::string    m_name;
         entt::registry m_registry;
         std::vector<entt::entity> m_rootOrder;
+        entt::entity m_uiFocus = entt::null;
     };
 
 } // namespace FaluEngine

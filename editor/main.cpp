@@ -768,6 +768,10 @@ public:
             if (gw < 1) gw = 1;
             if (gh < 1) gh = 1;
 
+            // ゲーム内UIのキー操作を再生中且つ入力中でない間に限定する
+            FaluEngine::InputManager::get().setUIInputEnabled(
+                FaluEngine::EditorStateManager::get().isPlaying() && !ImGui::GetIO().WantTextInput);
+
             renderer->setUILocalMousePos(m_gameView.getLocalMousePos());
             {
                 FALU_PROFILE_SCOPE("Editor.GameView.Render");

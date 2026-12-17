@@ -57,6 +57,26 @@ namespace FaluEngine {
 		return !m_mouseState[b] && m_prevMouseState[b];
 	}
 
+	UINavInput InputManager::pollUINavInput() const
+	{
+		UINavInput in;
+		if (!m_uiInputEnabled) return in;
+
+		if (isKeyPressed(Key::Right)) in.dirX += 1;
+		if (isKeyPressed(Key::Left)) in.dirX -= 1;
+		if (isKeyPressed(Key::Up)) in.dirY += 1;
+		if (isKeyPressed(Key::Down)) in.dirY -= 1;
+
+		if (isKeyPressed(Key::Tab))
+		{
+			if (isKeyDown(Key::Shift)) in.prev = true; else in.next = true;
+		}
+
+		in.submitPressed = isKeyPressed(Key::Enter) || isKeyPressed(Key::Space);
+		in.submitDown = isKeyDown(Key::Enter) || isKeyDown(Key::Space);
+		return in;
+	}
+
 	/**
 	* Win32からの通知
 	*/
