@@ -343,6 +343,8 @@ public:
     void drawSkinnedSubMeshPBR(uint32_t indexOffset, uint32_t indexCount,
         const glm::mat4& transform, struct MaterialAsset* material);
 
+    void restoreMainRenderTarget();
+
     //==== RenderQueue =======
     /// @brief フレームアロケーターを取得する
     /// @return 
@@ -414,9 +416,6 @@ private:
     bool createGridResources();
 
     void updateViewport();
-
-    void restoreMainRenderTarget();
-
 
 private:
     ComPtr<ID3D11Device>            m_device;

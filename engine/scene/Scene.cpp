@@ -299,8 +299,10 @@ void Scene::onRender(bool useOwnCamera) {
         collectLights(renderer, useOwnCamera);
     }
     //-各種描画処理
-    renderMeshes(renderer);
+    renderMeshes(renderer,false);
     renderSky(renderer);
+    renderer->restoreMainRenderTarget();
+    renderMeshes(renderer, true);
     renderPostProcess(renderer);
     if (useOwnCamera)
     {
@@ -595,11 +597,14 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
     renderer->updateLights(lightCB);
 }
 
-void Scene::renderMeshes(DX11Renderer* renderer)
+void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
 {
-    FALU_RENDER_SCOPE(renderer, "Meshes");
+    FALU_RENDER_SCOPE(renderer, transparentPass ? "Meshes(Transparent)" : "Meshes");
     //-パス内で不変のリソース(IBL/環境マップ/シャドウ)は描画ごとではなく一回だけバインド
     renderer->bindPBRFrameResources();
+
+    renderer->setBoundVB(nullptr);
+    renderer->setBoundIB(nullptr);
 
     // カメラ位置
     const glm::vec3 camPos = glm::vec3(glm::inverse(renderer->getView())[3]);
@@ -673,6 +678,8 @@ void Scene::renderMeshes(DX11Renderer* renderer)
         case AlphaMode::Blend: item.pass = RenderPassType::Transparent; break;
         default: item.pass = RenderPassType::Opaque; break;
         }
+        // 不透明系ト半透明を別の呼び出しで描画
+        if ((item.pass == RenderPassType::Transparent) != transparentPass) continue;
         queue.push(item);
     }
     queue.sort(RenderQueue::SortMode::Main);

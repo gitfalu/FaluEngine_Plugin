@@ -190,8 +190,12 @@ float4 PS(PSInput pin) : SV_TARGET
     float4 albedo = albedoColor;
     if(useAlbedoMap != 0)
         albedo *= gAlbedoMap.Sample(gSampler, pin.uv);
-    albedo *= pin.color; // モデルが持つの頂点色を繁栄
-    if (alphaCutoff > 0.0f) clip(albedo.a - alphaCutoff); // アルファテストを有効にする閾値判定を行いクリッピング
+    const float surfaceAlpha = albedo.a;
+    albedo *= pin.color;
+    albedo.a = surfaceAlpha;
+    
+    if (alphaCutoff > 0.0f)
+        clip(albedo.a - alphaCutoff + 1e-4f);
     
     // Calc PBR
     float metal = metallic;
