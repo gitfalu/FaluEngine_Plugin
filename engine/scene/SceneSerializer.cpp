@@ -46,28 +46,36 @@ namespace FaluEngine
 		return { {"x",q.x},{"y",q.y} ,{"z",q.z},{"w",q.w} };
 	}
 
+	static const json& child(const json& j, const char* key)
+	{
+		static const json kNull;
+		if (!j.is_object()) return kNull;
+		auto it = j.find(key);
+		return it == j.end() ? kNull : *it;
+	}
+
 	static glm::vec2 vec2FromJson(const json& j, const glm::vec2& def = {})
 	{
 		if (!j.is_object()) return def;
-		return { j["x"],j["y"] };
+		return { j.value("x",def.x),j.value("y",def.y) };
 	}
 	static glm::vec3 vec3FromJson(const json& j, const glm::vec3& def = {})
 	{
 		if (!j.is_object()) return def;
-		return { j["x"],j["y"],j["z"] };
+		return { j.value("x",def.x),j.value("y",def.y),j.value("z",def.z) };
 	}
 
 	static glm::vec4 vec4FromJson(const json& j, const glm::vec4& def = {})
 	{
 		if (!j.is_object()) return def;
-		return { j["x"],j["y"],j["z"],j["w"]};
+		return { j.value("x",def.x),j.value("y",def.y),j.value("z",def.z) ,j.value("w",def.w) };
 	}
 	static glm::quat quatFromJson(const json& j, const glm::quat& def = {})
 	{
 		if (!j.is_object()) return def;
-		return { 
-			j["w"].get<float>(),j["x"].get<float>(),
-			j["y"].get<float>(),j["z"].get<float>() };
+		return {
+			j.value("w",def.w),j.value("x",def.x),
+			j.value("y",def.y),j.value("z",def.z) };
 	}
 	
 	bool SceneSerializer::serialize(const std::string& path) const
@@ -393,11 +401,11 @@ namespace FaluEngine
 		if (entityJson.contains("transform")) {
 			auto& t = entity.getComponent<TransformComponent>();
 			auto& tj = entityJson["transform"];
-			t.position = vec3FromJson(tj["position"]);
-			t.rotation = quatFromJson(tj["rotation"], t.rotation);
-			if (tj.contains("rotationEuler")) t.rotationEulerHint = vec3FromJson(tj["rotationEuler"]);
+			t.position = vec3FromJson(child(tj,"position"));
+			t.rotation = quatFromJson(child(tj,"rotation"), t.rotation);
+			if (tj.contains("rotationEuler")) t.rotationEulerHint = vec3FromJson(child(tj,"rotationEuler"));
 			t.syncEulerHint();
-			t.scale = vec3FromJson(tj["scale"]);
+			t.scale = vec3FromJson(child(tj,"scale"));
 		} 
 
 		// MeshComponent
@@ -420,7 +428,7 @@ namespace FaluEngine
 				cj.value("nearClip", 0.1f),
 				cj.value("farClip", 1000.0f));
 			if (cj.contains("position")) {
-				cam.camera.setPosition(vec3FromJson(cj["position"]));
+				cam.camera.setPosition(vec3FromJson(child(cj,"position")));
 				cam.camera.setYaw(cj.value("yaw", 90.0f));
 				cam.camera.setPitch(cj.value("pitch", 0.0f));
 			}
@@ -432,14 +440,14 @@ namespace FaluEngine
 			auto& rb = entity.addComponent<RigidbodyComponent>();
 			rb.bodyType = static_cast<BodyType>(rj.value("bodyType", 1));
 			rb.shape = static_cast<ColliderShape>(rj.value("shape", 0));
-			rb.halfExtents = vec3FromJson(rj["halfExtents"]);
+			rb.halfExtents = vec3FromJson(child(rj,"halfExtents"));
 			rb.radius = rj.value("radius", 0.5f);
 			rb.height = rj.value("height", 1.0f);
 			rb.mass = rj.value("mass", 1.0f);
 			rb.restitution = rj.value("restitution", 0.3f);
 			rb.friction = rj.value("friction", 1.0f);
 			rb.useGravity = rj.value("useGravity", true);
-			if (rj.contains("center")) rb.center = vec3FromJson(rj["center"]);
+			if (rj.contains("center")) rb.center = vec3FromJson(child(rj,"center"));
 			rb.isTrigger = rj.value("isTrigger", false);
 			rb.scaleWithTransform = rj.value("scaleWithTransform", false);
 		}
@@ -478,7 +486,7 @@ namespace FaluEngine
 			auto& cj = entityJson["canvas"];
 			auto& canvas = entity.addComponent<CanvasComponent>();
 			canvas.renderMode = static_cast<CanvasRenderMode>(cj.value("renderMode", 0));
-			canvas.referenceResolution = vec2FromJson(cj["referenceResolution"], { 1920.0f,1080.0f });
+			canvas.referenceResolution = vec2FromJson(child(cj,"referenceResolution"), { 1920.0f,1080.0f });
 			canvas.sortOrder = cj.value("sortOrder", 0);
 			canvas.scaleMode = static_cast<CanvasScaleMode>(cj.value("scaleMode", 0));
 			canvas.matchWidthOrHeight = cj.value("matchWidthOrHeight", 0.5f);
@@ -490,13 +498,13 @@ namespace FaluEngine
 		{
 			auto& rj = entityJson["rectTransform"];
 			auto& rt = entity.addComponent<RectTransformComponent>();
-			rt.anchorMin = vec2FromJson(rj["anchorMin"], { 0.5f,0.5f });
-			rt.anchorMax = vec2FromJson(rj["anchorMax"], { 0.5f,0.5f });
-			rt.anchoredPos = vec2FromJson(rj["anchoredPos"], { 0.0f,0.0f });
-			rt.sizeDelta = vec2FromJson(rj["sizeDelta"], { 100.0f,100.0f });
-			rt.pivot = vec2FromJson(rj["pivot"], { 0.5f,0.5f });
+			rt.anchorMin = vec2FromJson(child(rj,"anchorMin"), { 0.5f,0.5f });
+			rt.anchorMax = vec2FromJson(child(rj,"anchorMax"), { 0.5f,0.5f });
+			rt.anchoredPos = vec2FromJson(child(rj,"anchoredPos"), { 0.0f,0.0f });
+			rt.sizeDelta = vec2FromJson(child(rj,"sizeDelta"), { 100.0f,100.0f });
+			rt.pivot = vec2FromJson(child(rj,"pivot"), { 0.5f,0.5f });
 			rt.rotation = rj.value("rotation", 0.0f);
-			rt.scale = vec2FromJson(rj["scale"], { 1.0f,1.0f });
+			rt.scale = vec2FromJson(child(rj,"scale"), { 1.0f,1.0f });
 		}
 
 		// Image
@@ -505,8 +513,8 @@ namespace FaluEngine
 			auto& ij = entityJson["image"];
 			auto& img = entity.addComponent<ImageComponent>();
 			img.texturePath = ij.value("texturePath", "");
-			img.color = vec4FromJson(ij["color"], { 1.0f,1.0f,1.0f,1.0f });
-			img.uvRect = vec4FromJson(ij["uvRect"], { 0.0f,0.0f,1.0f,1.0f });
+			img.color = vec4FromJson(child(ij,"color"), { 1.0f,1.0f,1.0f,1.0f });
+			img.uvRect = vec4FromJson(child(ij,"uvRect"), { 0.0f,0.0f,1.0f,1.0f });
 			img.pointFilter = ij.value("pointFilter", false);
 			img.visible = ij.value("visible", true);
 		}
@@ -531,9 +539,9 @@ namespace FaluEngine
 			btn.interactable = bj.value("interactable", true);
 			btn.focusable = bj.value("focusable", true);
 			btn.defaultFocus = bj.value("defaultFocus", false);
-			btn.normalColor = vec4FromJson(bj["normalColor"]);
-			btn.hoveredColor = vec4FromJson(bj["hoveredColor"]);
-			btn.pressedColor = vec4FromJson(bj["pressedColor"]);
+			btn.normalColor = vec4FromJson(child(bj,"normalColor"));
+			btn.hoveredColor = vec4FromJson(child(bj,"hoveredColor"));
+			btn.pressedColor = vec4FromJson(child(bj,"pressedColor"));
 		}
 
 		// LightComponent
@@ -541,7 +549,7 @@ namespace FaluEngine
 			auto& lj = entityJson["light"];
 			auto& lc = entity.addComponent<LightComponent>();
 			lc.type = static_cast<LightType>(lj.value("type", 0));
-			lc.color = vec3FromJson(lj["color"]);
+			lc.color = vec3FromJson(child(lj,"color"));
 			lc.intensity = lj.value("intensity", 1.0f);
 			lc.range = lj.value("range", 10.0f);
 			lc.spotInner = lj.value("spotInner", 20.0f);
@@ -560,9 +568,9 @@ namespace FaluEngine
 			auto& sj = entityJson["skySphere"];
 			auto& sky = entity.addComponent<SkySphereComponent>();
 			sky.texturePath = sj.value("texturePath", "");
-			sky.topColor = vec4FromJson(sj["topColor"]);
-			sky.horizonColor = vec4FromJson(sj["horizonColor"]);
-			sky.bottomColor = vec4FromJson(sj["bottomColor"]);
+			sky.topColor = vec4FromJson(child(sj,"topColor"));
+			sky.horizonColor = vec4FromJson(child(sj,"horizonColor"));
+			sky.bottomColor = vec4FromJson(child(sj,"bottomColor"));
 			sky.exposure = sj.value("exposure", 1.0f);
 			sky.enabled = sj.value("enabled", true);
 		}
