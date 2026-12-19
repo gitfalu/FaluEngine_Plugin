@@ -20,7 +20,8 @@ struct PSInput
 float2 dirToUV(float3 dir)
 {
     float3 d = normalize(dir);
-    float u = 0.5f * atan2(d.z, d.x) / (2.0f * 3.1415926535f);
+    // IBL‚Ì”½ŽË‚Æ”wŒi‚ÌŒü‚«‚ðˆê’v‚³‚¹‚é
+    float u = 0.5f + atan2(d.z, d.x) / (2.0f * 3.1415926535f);
     float v = 0.5f - asin(d.y) / 3.1415926535f;
     return float2(u, v);
 }

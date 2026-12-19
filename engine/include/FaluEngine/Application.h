@@ -20,6 +20,9 @@ struct AppConfig {
     uint32_t       width  = 1280;
     uint32_t       height = 720;
     bool           vsync  = true;
+    bool borderless = false;
+    bool resizable = true;
+    bool centered = false;
 };
 
 // ゲーム / エディタはこのクラスを継承して各フックを実装する
@@ -46,7 +49,7 @@ public:
     [[nodiscard]] IRenderer* getRenderer() const noexcept { return m_renderer.get(); }
     [[nodiscard]] ImGuiLayer& getImGuiLayer() noexcept { return m_imguiLayer; }
     [[nodiscard]] static EventBus& getEventBus() noexcept;
-        [[nodiscard]] static SceneManager& getSceneManager() noexcept;
+    [[nodiscard]] static SceneManager& getSceneManager() noexcept;
     [[nodiscard]] bool isRunning()             const noexcept { return m_running; }
     void quit() noexcept { m_running = false; }
 

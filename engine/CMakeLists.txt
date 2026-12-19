@@ -65,10 +65,13 @@ falu_add_engine_module(FaluCore
         core/InputManager.cpp
         core/Localization.cpp
         core/Logger.cpp
+        core/LogBuffer.cpp
+        core/Prop.cpp
 
         core/Memory/PoolAllocator.cpp
 
         core/PathResolver.cpp
+        core/Profiler.cpp
 
         plugin/HotReloadManager.cpp
         plugin/PluginManager.cpp
@@ -87,6 +90,7 @@ falu_add_module_headers(FaluCore
             include/FaluEngine/IPlugin.h
             include/FaluEngine/NativeScript.h
             include/FaluEngine/NativeScriptRegistry.h
+            include/FaluEngine/Prop.h
     EXCLUDE core/EditorStateManager.h core/GameLoop.h
 )
 
@@ -114,6 +118,7 @@ falu_add_engine_module(FaluGraphics
         asset/loaders/AnimationClip.cpp
         asset/loaders/MaterialLoader.cpp
         asset/loaders/MeshLoader.cpp
+        asset/loaders/PrimitiveMeshBuilder.cpp
         asset/loaders/ShaderLoader.cpp
         asset/loaders/SpriteAsset.cpp
         asset/loaders/SpriteSlicer.cpp
@@ -128,7 +133,9 @@ falu_add_engine_module(FaluGraphics
         renderer/dx11/DX11Device.cpp
         renderer/dx11/DX11Renderer.cpp
         renderer/dx11/EnvironmentMap.cpp
+        renderer/dx11/GPUProfiler.cpp
         renderer/dx11/ImGuiLayer.cpp
+        renderer/dx11/PostProcessPass.cpp
         renderer/dx11/RenderTexture.cpp
         renderer/dx11/ScreenshotCapture.cpp
         renderer/dx11/ShadowMap.cpp
@@ -167,6 +174,12 @@ falu_add_engine_module(FaluScene
 
         scene/CameraController.cpp
         scene/Component.cpp
+        scene/ComponentRegistry.cpp
+        scene/PostProcessRegistration.cpp
+        scene/PrimitiveFactory.cpp
+        scene/PropJson.cpp
+        scene/GameConfig.cpp
+        scene/Prefab.cpp
         scene/Entity.cpp
         scene/Scene.cpp
         scene/SceneManager.cpp
@@ -176,6 +189,7 @@ falu_add_engine_module(FaluScene
         script/ScriptEngine.cpp
         script/ScriptInstance.cpp
 
+        simulation/ComponentRegistration.cpp
         simulation/DynamicMesh.cpp
         simulation/RippleSolver.cpp
         simulation/ClothSolver.cpp
@@ -187,17 +201,21 @@ falu_add_engine_module(FaluScene
 
         tools/TerrainSculptTool.cpp
 
-    PUBLIC_DEPS FaluCore FaluAudio FaluGraphics
+    PUBLIC_DEPS FaluCore FaluAudio FaluGraphics nlohmann_json::nlohmann_json
     PRIVATE_DEPS
         Jolt
         ${LUA_LIBRARIES}
-        nlohmann_json::nlohmann_json
 )
 falu_add_module_headers(FaluScene
     DIRS    scene physics script terrain animation replay tools simulation
     FILES   include/FaluEngine/Scene.h
             include/FaluEngine/Entity.h
             include/FaluEngine/Component.h
+            include/FaluEngine/ComponentRegistry.h
+            include/FaluEngine/GameConfig.h
+            include/FaluEngine/Prefab.h
+            include/FaluEngine/CollisionInfo.h
+            include/FaluEngine/PropJson.h
             include/FaluEngine/ReplayRecorder.h
             include/FaluEngine/ActionEventLibrary.h
             include/FaluEngine/ActionEventSystem.h

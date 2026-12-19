@@ -6,6 +6,7 @@
  * \date   November 2026
  *********************************************************************/
 #pragma once
+#include <FaluEngine/Prop.h>
 #include <glm/glm.hpp>
 #include <cmath>
 
@@ -14,13 +15,13 @@ namespace FaluEngine
 	/// @brief 風を構成する値群
 	struct WindParams
 	{
-		float directionDeg = 0.0f; // XZ平面での風の吹く向き
-		float pitchDeg = 0.0f; // 上下の角度
-		float speed = 0.0f; // 平均風速
-		float gustStrength = 0.4f; // 突風の強さ(speedに対する割りあい)
-		float gustFrequency = 0.3f;// 突風の周期(Hz)
-		float turbulence = 0.25f; // 乱流の強さ(Speedに対する割合)
-		float turbulenceScale = 0.35f; // 乱流の空間周波数(1/m)
+		FALU_PROP(float, directionDeg, 0.0f, FieldAttr::Range(-360.0f, 360.0f, 1.0f));
+		FALU_PROP(float, pitchDeg, 0.0f, FieldAttr::Range(-90.0f, 90.0f, 1.0f));
+		FALU_PROP(float, speed, 0.0f, FieldAttr::Range(0.0f, 100.0f, 0.1f));
+		FALU_PROP(float, gustStrength, 0.4f, FieldAttr::Range(0.0f, 1.5f, 0.01f));
+		FALU_PROP(float, gustFrequency, 0.3f, FieldAttr::Range(0.0f, 5.0f, 0.01f));
+		FALU_PROP(float, turbulence, 0.25f, FieldAttr::Range(0.0f, 1.0f, 0.01f));
+		FALU_PROP(float, turbulenceScale, 0.35f, FieldAttr::Range(0.0f, 3.0f, 0.01f));
 	};
 
 	/// @brief 風の方向をパラメータから算出

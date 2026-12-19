@@ -5,7 +5,7 @@
 #include <FaluEngine/EngineExport.h>
 
 namespace FaluEngine {
-
+	/// @brief キーボードのキーフラグ
 	enum class FALU_CORE_API Key : uint16_t {
         // アルファベット
         A = 'A', B = 'B', C = 'C', D = 'D', E = 'E', F = 'F',
@@ -37,11 +37,20 @@ namespace FaluEngine {
         F1 = 0x70, F2 = 0x71, F3 = 0x72, F4 = 0x73,
         F5 = 0x74, F6 = 0x75, F7 = 0x76, F8 = 0x77,
 	};
-
+    /// @brief マウスボタンのフラグ
     enum class FALU_CORE_API MouseButton : uint16_t {
         Left = 0,
         Right = 1,
         Middle = 2,
+    };
+    /// @brief ゲームパッドのボタンのフラグ
+    enum class FALU_CORE_API GamepadButton : uint16_t
+    {
+        DPadUp = 0x0001, DPadDown = 0x0002, DPadLeft = 0x0004, DPadRight = 0x0008,
+        Start = 0x0010, Back = 0x0020,
+        LeftStick = 0x0040, RightStick = 0x0080,
+        LeftShoulder = 0x0100, RightShoulder = 0x0200,
+        A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000,
     };
 
     struct FALU_CORE_API KeyPressedEvent { Key key; bool repeat; };

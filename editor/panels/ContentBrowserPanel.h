@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include <entt/entt.hpp>
+#include "../DirectoryWatcher.h"
 
 namespace FaluEngine
 {
@@ -26,6 +27,7 @@ namespace Editor {
 		NativeScript, // .h/.hpp/.cpp
 		SpriteSheet, // .fsprite
 		SpriteClip, // .fanim2d
+		Prefab, // .prefab
 	};
 
 	struct ContentEntry {
@@ -43,6 +45,20 @@ namespace Editor {
 		[[nodiscard]] const std::string& getDraggedPath() const noexcept { return m_draggedPath; }
 		[[nodiscard]] AssetType getDraggedAssetType() const noexcept { return m_draggedType; }
 		void clearDragged() { m_draggedPath.clear(); }
+
+		/// @brief 次のフレームでフォルダの内容を読み直す
+		void requestRefresh() noexcept { m_refreshRequested = true; }
+
+		/// @brief エクスプローラーからパネル内へのD&Dでフォルダ内部へコピーする
+		/// @param files 
+		/// @param screenX 
+		/// @param screenY 
+		void onFileDropped(const std::vector<std::filesystem::path>& files, float screenX, float screenY);
+
+		/// @brief ファイル/フォルダを指定フォルダへコピーして取り込む
+		/// @param files 
+		/// @param destDir 
+		void importFiles(const std::vector<std::filesystem::path>& files, const std::filesystem::path& destDir);
 
 		/// @brief ダブルクリックされた.fspriteのアセットパスを取り出す(無ければ空)。取り出すと消える
 		/// @return 
@@ -87,8 +103,15 @@ namespace Editor {
 
 		float m_leftPaneWidth = 180.0f;
 
+		// フォルダ内容の自動同期
+		DirectoryWatcher m_watcher;
+		// D&D判定範囲矩形
+		ImVec2 m_windowPos = { 0.0f,0.0f };
+		ImVec2 m_windowSize = { 0.0f,0.0f };
+
 		std::filesystem::path m_pendingNavigate;
 		bool m_hasPendingNavigate = false;
+		bool m_refreshRequested = false;
 
 		// C++ スクリプト作成ダイアログ
 		bool m_openScriptPopup = false;

@@ -15,6 +15,7 @@
 #include "FaluEngine/LightTypes.h"
 #include "FaluEngine/AudioTypes.h"
 #include "FaluEngine/Entity.h"
+#include "FaluEngine/CollisionInfo.h"
 #include <random>
 #include <limits>
 #include <cmath>
@@ -52,6 +53,7 @@ inline uint64_t generateUUID()
 struct TagComponent {
     std::string name;
     std::string category = "Untagged";
+    int layer = 0; // 0..31の物理衝突レイヤー
     explicit TagComponent(std::string n = "Entity") : name(std::move(n)) {}
 };
 
@@ -160,6 +162,7 @@ struct NativeScriptComponent
     // 実生成遅延用
     std::function<std::unique_ptr<NativeScript>()> factory;
     std::string scriptName;
+    std::string scriptFields; // FALU_PROP(Inspector表示&保存情報)も保持先
     bool initialize = false;
 
     template<typename T>
@@ -190,6 +193,8 @@ struct LightComponent
     bool softShadow = true;
     float shadowBias = 0.005f;
     float pcfRadius = 1.5f;
+    float shadowNormalBias = 1.0f;
+    float shadowDistance = 40.0f;
 };
 
 struct SkySphereComponent
@@ -233,8 +238,14 @@ struct ButtonComponent
     glm::vec4 normalColor = { 1.0f,1.0f,1.0f,1.0f };
     glm::vec4 hoveredColor = { 0.9f,0.9f,0.9f,1.0f };
     glm::vec4 pressedColor = { 0.7f,0.7f,0.7f,1.0f };
+
+    bool focusable = true;
+    bool defaultFocus = false;
+
     bool isHovered = false;
     bool isPressed = false;
+    bool isFocused = false;
+    bool isSubmitting = false;
 };
 
 struct TextComponent

@@ -2,6 +2,7 @@
 #include "PluginManager.h"
 #include "FaluEngine/NativeScriptRegistry.h"
 #include "core/Logger.h"
+#include "core/PathResolver.h"
 #include <chrono>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -84,7 +85,20 @@ namespace FaluEngine
 		}
 
 		// MSBuildモード：Assets内のスクリプト構成からvcxprojを作り直す
-		const bool projectChanged = m_cfg.syncProject && m_cfg.syncProject();
+		Config::SyncResult syncResult;
+		if (m_cfg.syncProject)
+			syncResult = m_cfg.syncProject();
+
+		if (!syncResult.ok)
+		{
+			m_state = State::BuildFailed;
+			m_failHint = "Script project generation failed.";
+
+			LOG_ERROR("HotReload: script project generation failed: {}",
+				syncResult.error);
+			return;
+		}
+		const bool projectChanged = syncResult.changed;
 
 		// 最終更新の時間を取得する
 		const auto src = newestSourceTime();
@@ -122,7 +136,28 @@ namespace FaluEngine
 		if (syncShaders()) m_shaderReload = true;
 
 		// スクリプトの追加/削除でvcxprojが変わったら再ビルド対象にする
-		const bool projectChanged = m_cfg.syncProject && m_cfg.syncProject();
+		Config::SyncResult syncResult;
+		if (m_cfg.syncProject)
+			syncResult = m_cfg.syncProject();
+
+		if (!syncResult.ok)
+		{
+			if (m_state == State::Building)
+			{
+				m_buildStamp = std::filesystem::file_time_type::min();
+				LOG_ERROR("HotReload: script project changed during build, but regeneration failed: {}", syncResult.error);
+				return;
+			}
+
+			m_state = State::BuildFailed;
+			m_failHint = "Script project generation failed.";
+
+			LOG_ERROR("HotReload: script project generation failed: {}",
+				syncResult.error);
+			return;
+		}
+		const bool projectChanged = syncResult.changed;
+
 		if(m_state == State::Building)
 		{
 			// ビルド中に構成が変わった場合は、ビルド完了後の次回フォーカスで再ビルドさせる
@@ -326,7 +361,15 @@ namespace FaluEngine
 		if (m_process) { CloseHandle(static_cast<HANDLE>(m_process)); m_process = nullptr; }
 
 		const int code = m_exitCode.load();
-		if (code == 0)
+		std::error_code dllEc;
+		const bool dllReady =
+			code == 0 &&
+			fs::is_regular_file(m_cfg.dllPath, dllEc) &&
+			!dllEc &&
+			fs::file_size(m_cfg.dllPath, dllEc) > 0 &&
+			!dllEc;
+
+		if (dllReady)
 		{
 			LOG_INFO("HotReload: build succeeded");
 			m_failHint.clear();
@@ -335,6 +378,10 @@ namespace FaluEngine
 		}
 		else
 		{
+			if (code == 0)
+				LOG_ERROR("HotReload: MSBuild succeeded, but GameCode.dll was not generated or is empty: {}",
+					m_cfg.dllPath.string());
+
 			bool engineLocked = false;
 			std::vector<std::string> tail;
 			{
@@ -354,7 +401,9 @@ namespace FaluEngine
 			for (auto& l : tail) LOG_ERROR("[Build] {}", l);
 			LOG_ERROR("HotReload: build FAILED (exit code {}). Old GameCode keeps running.", m_exitCode.load());
 
-			if (engineLocked) m_failHint = "Engine DLL is locked: restart the editor";
+			if (code == 0)
+				m_failHint = "GameCode.dll was not generated";
+			else if (engineLocked) m_failHint = "Engine DLL is locked: restart the editor";
 			else if (!m_sawError.load()) m_failHint = "Build command failed (see log)";
 			else m_failHint = "Build FAILED (see log)";
 
@@ -396,7 +445,7 @@ namespace FaluEngine
 			m_loadedPath.clear();
 		}
 
-		const std::string shadowStr = shadow.string();
+		const std::string shadowStr = PathResolver::toUtf8(shadow);
 		const bool ok = PluginManager::get().load(shadowStr);
 		if (ok)
 		{

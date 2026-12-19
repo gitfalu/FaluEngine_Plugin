@@ -15,6 +15,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +30,8 @@ namespace FaluEngine {
 bool DX11Renderer::init(void* windowHandle, uint32_t width, uint32_t height) {
     m_width  = width;
     m_height = height;
+    m_activeWidth = width;
+    m_activeHeight = height;
     HWND hwnd = static_cast<HWND>(windowHandle);
 
     //-SwapChainの作成
@@ -530,12 +533,13 @@ bool DX11Renderer::createShaders(const std::filesystem::path& vsPath, const std:
 
     m_dirShadowMap = std::make_unique<ShadowMap>();
     m_dirShadowMap->create(m_device.Get(), 2048);
+    m_gpuProfiler.init(m_device.Get());
     //-ラスタライザを作成
     D3D11_RASTERIZER_DESC srd = {};
     srd.FillMode = D3D11_FILL_SOLID;
     srd.CullMode = D3D11_CULL_BACK;
     srd.FrontCounterClockwise = FALSE;
-    srd.DepthBias = 1000;
+    srd.DepthBias = 0; // バイアスはPS側
     srd.DepthBiasClamp = 0.0f;
     srd.SlopeScaledDepthBias = 1.0f;
     srd.DepthClipEnable = TRUE;
@@ -1225,6 +1229,50 @@ bool DX11Renderer::createDefaultStates()
     return true;
 }
 
+bool DX11Renderer::createGridResources()
+{
+    UINT flags = 0;
+#ifdef ENGINE_DEBUG
+    flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+#endif
+    auto compile = [&](const char* file, const char* entry, const char* target,
+        ComPtr<ID3DBlob>& out) -> bool
+        {
+            const auto path = PathResolver::resolve(file);
+            if (!std::filesystem::exists(path))
+            {
+                LOG_ERROR("Grid shader not found: {}", path.string());
+                return false;
+            }
+            ComPtr<ID3DBlob> err;
+            const HRESULT hr = D3DCompileFromFile(path.wstring().c_str(), nullptr, nullptr,
+                entry, target, flags, 0, &out, &err);
+            if (FAILED(hr))
+            {
+                if (err) LOG_ERROR("Grid shader error: {}", static_cast<char*>(err->GetBufferPointer()));
+                return false;
+            }
+            return true;
+        };
+
+    ComPtr<ID3DBlob> vsBlob, psBlob;
+    if (!compile("assets/shaders/Grid.vert.hlsl", "VS", "vs_5_0", vsBlob)) return false;
+    if (!compile("assets/shaders/Grid.pixel.hlsl", "PS", "ps_5_0", psBlob)) return false;
+
+    if (FAILED(m_device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &m_gridVS))) return false;
+    if (FAILED(m_device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &m_gridPS))) return false;
+
+    D3D11_BUFFER_DESC bd = {};
+    bd.ByteWidth = sizeof(GridCB);
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(m_device->CreateBuffer(&bd, nullptr, &m_gridCB))) return false;
+
+    LOG_INFO("Grid shaders initialized");
+    return true;
+}
+
 void DX11Renderer::updateViewport()
 {
     D3D11_VIEWPORT vp = {};
@@ -1257,9 +1305,71 @@ void DX11Renderer::restoreMainRenderTarget()
     }
 }
 
-void DX11Renderer::drawGrid(const glm::mat4& view, const glm::mat4& proj, float gridSize)
+void DX11Renderer::applyPostProcess(const PostProcessParams& params)
 {
+    if (m_postProcessFailed) return;
+    if (m_postProcess)
+    {
+        m_postProcess = std::make_unique<PostProcessPass>();
+        if (!m_postProcess->init(m_device.Get()))
+        {
+            LOG_WARN("PostProcess unavailable: shaders failed to initialize");
+            m_postProcessFailed = true;
+            return;
+        }
+    }
+}
 
+void DX11Renderer::drawGrid()
+{
+    if (!m_gridCreateTried)
+    {
+        m_gridCreateTried = true;
+        if (!createGridResources())
+            LOG_WARN("Grid shaders unavailable: grid will not be drawn");
+    }
+    if (!m_gridVS || !m_gridPS || !m_gridCB) return;
+
+    const glm::vec3 cam = getCameraPosition();
+    const float height = (std::max)(std::fabs(cam.y), 1.0f);
+    const float step = std::pow(10.0f, std::floor(std::log10(height)));
+    constexpr int kHalfLines = 40;
+
+    GridCB cb;
+    cb.viewProj = glm::transpose(m_projection * m_view);
+    cb.cameraPos = cam;
+    cb.extent = step * static_cast<float>(kHalfLines);
+    cb.step = step;
+
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    if (FAILED(m_context->Map(m_gridCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+    memcpy(mapped.pData, &cb, sizeof(GridCB));
+    m_context->Unmap(m_gridCB.Get(), 0);
+
+    m_context->IASetInputLayout(nullptr);
+    m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_context->VSSetShader(m_gridVS.Get(), nullptr, 0);
+    m_context->PSSetShader(m_gridPS.Get(), nullptr, 0);
+    m_context->VSSetConstantBuffers(0, 1, m_gridCB.GetAddressOf());
+    m_context->PSSetConstantBuffers(0, 1, m_gridCB.GetAddressOf());
+
+    const float blendFactor[4] = { 0.0f,0.0f,0.0f,0.0f };
+    m_context->OMSetBlendState(m_uiBlendState.Get(), blendFactor, 0xffffffff);
+    m_context->OMSetDepthStencilState(m_skyDepthState.Get(), 0);
+    m_context->RSSetState(m_uiRasterizerState.Get());
+
+    m_context->Draw(6, 0);
+
+    m_context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+    m_context->OMSetDepthStencilState(m_depthStencilState.Get(), 0);
+    m_context->RSSetState(m_rasterizerState.Get());
+    m_context->VSSetConstantBuffers(0, 1, m_transformCB.GetAddressOf());
+    m_context->PSSetConstantBuffers(1, 1, m_materialCB.GetAddressOf());
+    m_context->PSSetConstantBuffers(2, 1, m_lightCB.GetAddressOf());
+    m_boundVB = nullptr;
+    m_boundIB = nullptr;
+    m_boundVS = nullptr;
+    m_boundPS = nullptr;
 }
 
 void DX11Renderer::updateLights(const LightCB& lightData)
@@ -1272,11 +1382,13 @@ void DX11Renderer::updateLights(const LightCB& lightData)
 }
 
 void DX11Renderer::shutdown() {
+    m_gpuProfiler.shutdown();
     if (m_context) m_context->ClearState();
     LOG_INFO("DX11Renderer shutdown");
 }
 
 void DX11Renderer::beginFrame() {
+    m_gpuProfiler.beginFrame(m_context.Get());
     //-
     m_context->ClearRenderTargetView(m_rtv.Get(), m_clearColor);
     m_context->ClearDepthStencilView(m_dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
@@ -1303,6 +1415,7 @@ void DX11Renderer::beginFrame() {
 }
 
 void DX11Renderer::endFrame() {
+    m_gpuProfiler.endFrame(m_context.Get());
     //-バックバッファの情報をフロントバッファに置き換える
     m_swapChain->Present(m_vsync ? 1 : 0, 0);
 }
@@ -1316,6 +1429,9 @@ void DX11Renderer::onResize(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0) return;
     m_width  = width;
     m_height = height;
+    // 通常描画側の値を追従させる
+    m_activeWidth = width;
+    m_activeHeight = height;
     //-レンダーターゲットなどの描画情報を一度リセット
     m_context->OMSetRenderTargets(0, nullptr, nullptr);
     m_rtv.Reset();

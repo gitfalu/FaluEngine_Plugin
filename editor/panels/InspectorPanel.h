@@ -1,8 +1,11 @@
 ﻿#pragma once
+#include "ComponentFieldUI.h"
 #include "scene/SceneManager.h"
 #include "FaluEngine/Scene.h"
 #include <imgui.h>
 #include <entt/entt.hpp>
+#include "../prefab/PrefabActions.h"
+#include <utility>
 #include <d3d11.h>
 #include <glm/gtc/quaternion.hpp>
 
@@ -19,6 +22,11 @@ namespace Editor
 	public:
 		void draw(FaluEngine::Scene* scene, entt::entity selected,ID3D11Device* device);
 
+		[[nodiscard]] PrefabActions::Request takePrefabRequest() { 
+			return std::exchange(m_prefabRequest, PrefabActions::Request{}); }
+
+	private:
+		PrefabActions::Request m_prefabRequest;
 	private:
 		void drawTransformComponent(FaluEngine::Scene* scene, entt::entity entity);
 		void drawMeshComponent(FaluEngine::Scene* scene, entt::entity entity);
@@ -34,10 +42,6 @@ namespace Editor
 		/// @param scene アクティブシーン
 		/// @param entity 選択中エンティティ
 		void drawClothComponent(FaluEngine::Scene* scene, entt::entity entity);
-		/// @brief 風コンポーネントの編集項目画面
-		/// @param scene アクティブシーン
-		/// @param entity 選択中エンティティ
-		void drawWindComponent(FaluEngine::Scene* scene, entt::entity entity);
 		/// @brief 川コンポーネントの編集項目画面
 		/// @param scene 
 		/// @param entity 
@@ -80,8 +84,12 @@ namespace Editor
 
 			if (!keepOpen)
 			{
-				scene->registry().remove<T>(entity);
-				FaluEngine::SceneManager::get().markDirty();
+				// ほかのコンポーネントが必須としている場合は削除しない
+				if (canRemoveComponent(scene, entity, entt::type_hash<T>::value(), label))
+				{
+					scene->registry().remove<T>(entity);
+					FaluEngine::SceneManager::get().markDirty();
+				}
 				return false;
 			}
 			return opened;

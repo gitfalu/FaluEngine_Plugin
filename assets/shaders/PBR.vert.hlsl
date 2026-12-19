@@ -23,6 +23,7 @@ struct PSInput
     float3 normal   : TEXCOORD2;
     float3 tangent  : TEXCOORD3;
     float3 bitangent : TEXCOORD4;
+    float4 color : COLOR0; // ÉÇÉfÉãÇÃí∏ì_êF
 };
 
 
@@ -31,6 +32,7 @@ PSInput VS(VSInput vin)
     PSInput vout;
     vout.position = mul(float4(vin.positoin, 1.0f), mvp);
     vout.uv = vin.uv;
+    vout.color = vin.color;
     vout.worldPos   = mul(float4(vin.positoin, 1.0f), world).xyz;
     vout.normal     = normalize(mul(float4(vin.normal, 0.0f), normalMatrix).xyz);
     vout.tangent    = normalize(mul(float4(vin.tangent, 0.0f), normalMatrix).xyz);

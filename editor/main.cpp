@@ -28,10 +28,14 @@
 #include "panels/ContentBrowserPanel.h"
 #include "panels/GameViewPanel.h"
 #include "panels/LLMDebugPanel.h"
+#include "panels/LogPanel.h"
+#include "panels/BuildSettingsPanel.h"
 #include "panels/AnimationEventPanel.h"
 #include "panels/SpriteEditorPanel.h"
 #include "panels/UILayoutPanel.h"
 #include "panels/FocusAnalysisPanel.h"
+#include "panels/ProfilerPanel.h"
+#include "core/Profiler.h"
 #include "EditorSettings.h"
 #include "EditorLocalization.h"
 #include "platform/Window.h"
@@ -159,6 +163,11 @@ public:
         m_cameraCtrl = std::make_unique<FaluEngine::CameraController>(m_editorCamera);
         m_replayRecorder = std::make_unique<FaluEngine::ReplayRecorder>();
 
+        FaluEngine::EventBus::get().subscribe<FaluEngine::FilesDroppedEvent>(
+            [this](const FaluEngine::FilesDroppedEvent& e) {
+                m_contentBrowser.onFileDropped(e.paths, e.screenX, e.screenY);
+            });
+
         m_contentBrowser.init(
             FaluEngine::PathResolver::getAssetRoot());
 
@@ -209,7 +218,10 @@ public:
                 pg.outputDir = PathResolver::getRoot() / "modules";
                 pg.templateDir = PathResolver::getAssetRoot() / "templates";
                 ScriptProjectGenerator::get().init(pg);
-                ScriptProjectGenerator::get().regenerate();
+                const auto result = ScriptProjectGenerator::get().regenerate();
+                if (!result.ok)
+                    LOG_ERROR("ScriptProject: initial generation failed: {}",
+                        result.error);
             }
 
             HotReloadManager::Config cfg;
@@ -217,7 +229,13 @@ public:
             cfg.target = "GameCode";
             cfg.msbuildExe = ScriptProjectGenerator::findMSBuild();
             cfg.projectFile = ScriptProjectGenerator::get().projectPath();
-            cfg.syncProject = []() {return ScriptProjectGenerator::get().regenerate().changed; };
+            cfg.syncProject = []() {
+                const auto result = ScriptProjectGenerator::get().regenerate();
+                return HotReloadManager::Config::SyncResult{
+                    result.ok,
+                    result.changed,
+                    result.error
+                };};
             cfg.sourceDirs = { PathResolver::getAssetRoot() };
             cfg.dllPath = FaluEngine::PathResolver::resolve("modules/GameCode.dll");
             cfg.shaderSourceDir = FALU_SHADER_SRC_DIR;
@@ -310,12 +328,18 @@ public:
         }
 
         // Gizmo Shortcut
-        if (input.isKeyPressed(FaluEngine::Key::W)) m_sceneView.setMode(Editor::GizmoMode::Translate);
-        if (input.isKeyPressed(FaluEngine::Key::E)) m_sceneView.setMode(Editor::GizmoMode::Rotate);
-        if (input.isKeyPressed(FaluEngine::Key::R)) m_sceneView.setMode(Editor::GizmoMode::Scale);
+        if (m_sceneView.isFocused() && !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::GetIO().WantTextInput)
+        {
+            if (input.isKeyPressed(FaluEngine::Key::W)) m_sceneView.setMode(Editor::GizmoMode::Translate);
+            if (input.isKeyPressed(FaluEngine::Key::E)) m_sceneView.setMode(Editor::GizmoMode::Rotate);
+            if (input.isKeyPressed(FaluEngine::Key::R)) m_sceneView.setMode(Editor::GizmoMode::Scale);
+        }
     }
     void onRender() override 
     {
+        // コンテキストが不整合にならないように毎フレーム現在のコンテキストを設定
+        ImGui::SetCurrentContext(static_cast<ImGuiContext*>(getImGuiLayer().getContext()));
+
         auto* renderer = static_cast<FaluEngine::DX11Renderer*>(getRenderer());
         auto* scene = getSceneManager().getActive();
 
@@ -356,6 +380,17 @@ public:
                     FaluEngine::EditorStateManager::get().isEditing()))
                 {
                     m_requestSave = true;
+                }
+
+                ImGui::Separator();
+                //=== Build =====
+                if (ImGui::MenuItem(TR("Build Settings...")))
+                {
+                    m_buildPanel.open();
+                }
+                if (ImGui::MenuItem(TR("Build And Run"), nullptr, false, !m_buildPanel.isBuilding()))
+                {
+                    m_buildPanel.requestBuild(true);
                 }
 
                 ImGui::Separator();
@@ -639,6 +674,12 @@ public:
         // Inspector Render
         m_inspector.draw(scene, m_hierarchy.getSelected(),renderer->getDevice());
 
+        // InspectorのPrefabボタン
+        if (auto prefabReq = m_inspector.takePrefabRequest(); scene && prefabReq.kind != Editor::PrefabActions::Kind::None)
+            m_hierarchy.setSelected(Editor::PrefabActions::execute(*scene, prefabReq, m_hierarchy.getSelected()));
+        if (Editor::PrefabActions::consumeAssetsChanged())
+            m_contentBrowser.requestRefresh();
+
         m_sceneView.beginFrame();
 
         if (m_cameraCtrl)
@@ -663,16 +704,40 @@ public:
                 m_editorCamera.getFovDeg(), aspect,
                 m_editorCamera.getNearClip(), m_editorCamera.getFarClip());
 
+            // Profile項目設定
+            FALU_PROFILE_SCOPE("Editor.SceneView.Render");
+
             renderer->beginOffscreen(w, h);
             renderer->setViewProjection(
                 m_editorCamera.getView(), m_editorCamera.getProjection());
             scene->onRender(false);
+
+            // グリッドを3D空間に描画
+            if (m_sceneView.isGridVisible())
+            {
+                FaluEngine::GPUScope gridScope(renderer->getGPUProfiler(), renderer->getContext(), "Grid");
+                renderer->drawGrid();
+            }
+
             renderer->endOffscreen();
         }
         // SceneViewRender
         m_sceneView.drawImage(renderer);
+        // Grid
+        m_sceneView.drawOverlays(scene, m_hierarchy.getSelected(),renderer);
         m_sceneView.drawGizmo(
             scene, m_hierarchy.getSelected(),renderer);
+        // オブジェクトのマウスピック
+        m_sceneView.handlePicking(scene, renderer);
+        {
+            entt::entity picked = entt::null;
+            if (m_sceneView.takePick(picked))
+            {
+                if (picked == entt::null) m_hierarchy.clearSelected();
+                else m_hierarchy.setSelected(picked);
+            }
+        }
+
         // sculpt
         if (m_sceneView.isFocused() && !ImGuizmo::IsUsing())
         {
@@ -703,12 +768,21 @@ public:
             if (gw < 1) gw = 1;
             if (gh < 1) gh = 1;
 
-            renderer->setUILocalMousePos(m_gameView.getLocalMousePos());
-            renderer->beginGameOffscreen(gw, gh);
-            scene->onRender();
-            renderer->endGameOffscreen();
+            // ゲーム内UIのキー操作を再生中且つ入力中でない間に限定する
+            FaluEngine::InputManager::get().setUIInputEnabled(
+                FaluEngine::EditorStateManager::get().isPlaying() && !ImGui::GetIO().WantTextInput);
 
-            m_focusPanel.analyzeIfNeeded(renderer, scene, gw, gh);
+            renderer->setUILocalMousePos(m_gameView.getLocalMousePos());
+            {
+                FALU_PROFILE_SCOPE("Editor.GameView.Render");
+                renderer->beginGameOffscreen(gw, gh);
+                scene->onRender();
+                renderer->endGameOffscreen();
+            }
+            {
+                FALU_PROFILE_SCOPE("Editor.FocusAnalysis");
+                m_focusPanel.analyzeIfNeeded(renderer, scene, gw, gh);
+            }
         }
         m_gameView.drawImage(renderer);
         m_focusPanel.draw(scene);
@@ -725,7 +799,13 @@ public:
             renderer ? renderer->getContext() : nullptr,
             renderer ? renderer->getGameRenderTexture() : nullptr
         );
+        //==== LogPanel ====
+        m_logPanel.draw();
 
+        //==== BuildSettingsPanel ===
+        m_buildPanel.draw([this]() { return getSceneManager().isDirty(); });
+
+        //==== AnimationEvent ====
         m_animEventPanel.draw(scene, m_hierarchy.getSelected());
 
         //==== SpriteEditor ====
@@ -749,7 +829,10 @@ public:
         }
         if(renderer)
             ImGui::Text("GPU: %s", renderer->getAdapterName().c_str());
+        ImGui::Checkbox(TR("Profiler"), &m_showProfiler);
         ImGui::End();
+
+        m_profilerPanel.draw(&m_showProfiler);
 
         saveCurrentScene();
     }
@@ -757,6 +840,8 @@ public:
     {
         FaluEngine::HotReloadManager::get().shutdown();
         LOG_INFO("FaluEngine Editor shutdown");
+
+        ImGui::SetCurrentContext(nullptr);
     }
 
 private:
@@ -796,10 +881,14 @@ private:
     Editor::ContentBrowserPanel m_contentBrowser;
     Editor::GameViewPanel m_gameView;
     Editor::LLMDebugPanel m_llmDebugPanel;
+    Editor::LogPanel m_logPanel;
+    Editor::BuildSettingsPanel m_buildPanel;
     Editor::AnimationEventPanel m_animEventPanel;
     Editor::SpriteEditorPanel m_spriteEditorPanel;
     Editor::UILayoutPanel m_uiLayoutPanel;
     Editor::FocusAnalysisPanel m_focusPanel;
+    Editor::ProfilerPanel m_profilerPanel;
+    bool m_showProfiler = true;
     FaluEngine::Camera m_editorCamera;
 
     bool m_openNewScenePopup = false;

@@ -157,12 +157,12 @@ namespace FaluEngine
 				{
 					if (spheres[si].radius <= 0.0f) continue;
 					const float r = spheres[si].radius + params.thickness;
-					const glm::vec3 d = x - spheres[si].center;
+					const glm::vec3 d = x - spheres[si].center.get();
 					const float l2 = glm::dot(d, d);
 					if (l2 < r * r)
 					{
 						const float l = std::sqrt(l2);
-						x = spheres[si].center + (l > 1e-8f ? d / l : glm::vec3(0.0f, 1.0f, 0.0f)) * r;
+						x = spheres[si].center.get() + (l > 1e-8f ? d / l : glm::vec3(0.0f, 1.0f, 0.0f)) * r;
 						m_contact[i] = 1;
 					}
 				}

@@ -1,4 +1,5 @@
 ﻿#include "Logger.h"
+#include "LogBuffer.h"
 
 namespace FaluEngine {
 
@@ -39,6 +40,8 @@ std::shared_ptr<spdlog::logger> Logger::createLogger(
     auto distSink = std::make_shared<spdlog::sinks::dist_sink_mt>();
     distSink->add_sink(consoleSink);
     distSink->add_sink(fileSink);
+    // エディタ用Log
+    distSink->add_sink(LogBuffer::get().createSink());
 
     auto logger = std::make_shared<spdlog::logger>(name, distSink);
     logger->set_level(spdlog::level::trace);

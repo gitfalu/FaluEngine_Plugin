@@ -6,6 +6,7 @@
  * \date   November 2026
  *********************************************************************/
 #pragma once
+#include <FaluEngine/Prop.h>
 #include <glm/glm.hpp>
 #include <vector>
 #include <cstdint>
@@ -17,17 +18,17 @@ namespace FaluEngine
 {
 	struct RiverParams
 	{
-		float width = 4.0f;
-		uint32_t lengthSegments = 64; // 川の流れの方向の分割数
-		uint32_t widthSegments = 8; // 川幅方向の分割数
-		float flowSpeed = 2.0f; // 中心の流速(m/s)
-		float waveAmplitude = 0.05f; // 流れの方向に進む波の高さ
-		float waveLength = 2.0f;
-		float crossAmplitude = 0.02f; // 川幅方向のさざ波
-		float crossLength = 1.2f;
-		float uvLength = 4.0f; // UVが1周する方向の流れ方向の長さ(m)
-		float uvWidthTiles = 1.0f;
-		bool uvScroll = true; // 流れに合わせてUVをずらす
+		FALU_PROP(float, width, 4.0f, FieldAttr::Range(0.05f, 200.0f, 0.05f)); // 川の幅
+		FALU_PROP(uint32_t, lengthSegments, 64, FieldAttr::Range(2, 1024, 1.0f)); // 縦の分割数
+		FALU_PROP(uint32_t, widthSegments, 8, FieldAttr::Range(1, 64, 1.0f)); // 横の分割数
+		FALU_PROP(float, flowSpeed, 2.0f, FieldAttr::Range(0.0f, 50.0f, 0.05f).Grouped("Flow")); // 流れの速さ
+		FALU_PROP(float, waveAmplitude, 0.05f, FieldAttr::Range(0.0f, 5.0f, 0.005f).Grouped("Flow")); // 波の振れ幅
+		FALU_PROP(float, waveLength, 2.0f, FieldAttr::Range(0.05f, 100.0f, 0.05f).Grouped("Flow")); // 波の長さ
+		FALU_PROP(float, crossAmplitude, 0.02f, FieldAttr::Range(0.0f, 5.0f, 0.005f).Grouped("Flow")); // 交差する振れ幅
+		FALU_PROP(float, crossLength, 1.2f, FieldAttr::Range(0.05f, 100.0f, 0.05f).Grouped("Flow")); // 交差の長さ
+		FALU_PROP(float, uvLength,4.0f,FieldAttr::Range(0.05f,200.0f,0.05f).Grouped("UV")); // UVの長さ
+		FALU_PROP(float, uvWidthTiles, 1.0f, FieldAttr::Range(0.0f, 50.0f, 0.05f).Grouped("UV")); // UVの横タイル数
+		FALU_PROP(bool, uvScroll, true, FieldAttr().Grouped("UV")); // UVのスクロール
 	};
 
 	class FALU_SCENE_API RiverPath
@@ -112,13 +113,14 @@ namespace FaluEngine
 			path.sampleAt(s, c, t);
 			const glm::vec3 right = RiverPath::rightOf(t);
 
-			const float along = std::sin(kTwoPi * (s - rp.flowSpeed * time) / (std::max)(rp.waveLength, 0.01f));
+			const float along = std::sin(kTwoPi * (s - rp.flowSpeed * time) / (std::max<float>)(rp.waveLength, 0.01f));
 			for (uint32_t cI = 0; cI < nc; ++cI)
 			{
 				const float u = static_cast<float>(cI) / static_cast<float>(nc - 1);
 				const float lat = (u - 0.5f) * rp.width;
 				const float prof = 1.0f - 0.7f * (lat / half) * (lat / half); 
-				const float cross = std::sin(kTwoPi * (lat / (std::max)(rp.crossLength, 0.01f)) + 
+
+				const float cross = std::sin(kTwoPi * (lat / (std::max<float>)(rp.crossLength, 0.01f)) + 
 					time * 1.7f + s * 0.35f);
 				const float y = rp.waveAmplitude * along * prof + rp.crossAmplitude * cross;
 				scratch[static_cast<size_t>(r) * nc + cI] = c + right * lat + up * y;
@@ -148,7 +150,7 @@ namespace FaluEngine
 				v.position = scratch[i];
 				v.color = { 1.0f,1.0f,1.0f,1.0f };
 				v.uv = { rp.uvWidthTiles * static_cast<float>(cI) / static_cast<float>(nc - 1),
-					(s - scroll) / (std::max)(rp.uvLength,0.01f) };
+					(s - scroll) / (std::max<float>)(rp.uvLength,0.01f) };
 				v.normal = n;
 				v.tangent = tan;
 				v.bitangent = glm::cross(n, tan);

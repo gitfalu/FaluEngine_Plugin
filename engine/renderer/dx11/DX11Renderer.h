@@ -18,6 +18,8 @@
 #include <vector>
 #include "RenderTexture.h"
 #include "ShadowMap.h"
+#include "GPUProfiler.h"
+#include "PostProcessPass.h"
 #include "EnvironmentMap.h"
 #include "asset/loaders/ShaderLoader.h"
 #include "asset/loaders/MaterialLoader.h"
@@ -113,6 +115,20 @@ struct FALU_GRAPHICS_API ShadowSettingsCB
     int useSoftShadow = 0;      //-ソフトシャドウの使用フラグ
     float shadowBias = 0.005f;  //-影の強度
     float pcfRadius = 1.5f;     //-ソフトシャドウの半径
+    float shadowMapSize = 2048.0f;
+    float shadowTexelWorld = 0.02f;
+    float shadowDepthRange = 100.0f;
+    float shadowNormalBias = 1.0f;
+};
+
+/// @brief シーンビュー用グリッド描画定数
+struct FALU_GRAPHICS_API GridCB
+{
+    glm::mat4 viewProj = glm::mat4(1.0f);
+    glm::vec3 cameraPos = glm::vec3(0.0f);
+    float extent = 100.0f;
+    float step = 1.0f;
+    float pad[3] = {};
 };
 
 /// @brief スカイボックス定数バッファ
@@ -192,14 +208,20 @@ public:
     /// @param height 新しい縦幅
     void onResize(uint32_t width, uint32_t height) override;
 
+    /// @brief 垂直同期の有効/無効化
+    /// @param enabled 
+    void setVSync(bool enabled) { m_vsync = enabled; }
+
     /// @brief アクティブのカメラ位置を取得する
     /// @return 現在アクティブのカメラの位置
     glm::vec3 getCameraPosition() const override;
 
     [[nodiscard]] uint32_t getWidth()  const noexcept override { return m_width; }
     [[nodiscard]] uint32_t getHeight() const noexcept override { return m_height; }
-    [[nodiscard]] uint32_t getActiveWidth() const noexcept { return m_activeWidth; }
-    [[nodiscard]] uint32_t getActiveHeight() const noexcept { return m_activeHeight; }
+    //==== オフスクリーン描画中のRTサイズを分岐させる ====
+    
+    [[nodiscard]] uint32_t getActiveWidth() const noexcept { return m_activeWidth ? m_activeWidth : m_width; }
+    [[nodiscard]] uint32_t getActiveHeight() const noexcept { return m_activeHeight ? m_activeHeight : m_height; }
 
     // DirectX オブジェクトへの直接アクセス（他サブシステムから使う場合）
     [[nodiscard]] ID3D11Device*        getDevice()  const noexcept { return m_device.Get(); }
@@ -252,6 +274,11 @@ public:
         const SkySettingsCB& settings,
         ID3D11ShaderResourceView* srv = nullptr);
 
+    /// @brief グリッド描画を深度テストを入れて行う
+    void drawGrid();
+    /// @brief ポストプロセスを適用する。対象は現在のレンダーターゲットビュー
+    /// @param params 
+    void applyPostProcess(const PostProcessParams& params);
 
     void setClearColor(float r, float g, float b, float a = 1.0f) {
         m_clearColor[0] = r; m_clearColor[1] = g;
@@ -296,6 +323,8 @@ public:
     [[nodiscard]] ShadowMap* getDirShadowMap() const noexcept {
         return m_dirShadowMap.get();
     }
+
+    [[nodiscard]] GPUProfiler& getGPUProfiler() noexcept { return m_gpuProfiler; }
 
     // Skinning
     void updateSkinningMatrices(const std::vector<glm::mat4>& boneMatrices);
@@ -358,11 +387,12 @@ private:
     bool createDepthStencilView();
     bool createShaders(const std::filesystem::path& vsPath,const std::filesystem::path& psPath);
     bool createDefaultStates();
+    bool createGridResources();
 
     void updateViewport();
 
     void restoreMainRenderTarget();
-    void drawGrid(const glm::mat4& view, const glm::mat4& proj, float gridSize = 50.0f);
+
 
 private:
     ComPtr<ID3D11Device>            m_device;
@@ -385,6 +415,7 @@ private:
     ComPtr<ID3D11InputLayout> m_shadowInputLayout;
     ComPtr<ID3D11RasterizerState> m_shadowRasterizerState;
     std::unique_ptr<ShadowMap> m_dirShadowMap;
+    GPUProfiler m_gpuProfiler;
 
     ComPtr<ID3D11SamplerState> m_samplerState;
     ComPtr<ID3D11SamplerState> m_lutSampler;
@@ -417,6 +448,16 @@ private:
     ComPtr<ID3D11Texture2D> m_brdfLutTexture;
     ComPtr<ID3D11RenderTargetView> m_brdfLutRTV;
     ComPtr<ID3D11ShaderResourceView> m_brdfLutSRV;
+
+    // Grid
+    ComPtr<ID3D11VertexShader> m_gridVS;
+    ComPtr<ID3D11PixelShader> m_gridPS;
+    ComPtr<ID3D11Buffer> m_gridCB;
+    bool m_gridCreateTried = false;
+
+    // PostProcess(初回使用時に作成を行う)
+    std::unique_ptr<PostProcessPass> m_postProcess;
+    bool m_postProcessFailed = false;
 
     // SkySphere
     ComPtr<ID3D11VertexShader> m_skyVS;

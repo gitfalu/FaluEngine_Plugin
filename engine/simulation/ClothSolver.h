@@ -6,6 +6,7 @@
  * \date   November 2026
  *********************************************************************/
 #pragma once
+#include <FaluEngine/Prop.h>
 #include "WindField.h"
 #include <glm/glm.hpp>
 #include <vector>
@@ -19,8 +20,8 @@ namespace FaluEngine
 
 	struct ClothSphere
 	{
-		glm::vec3 center{ 0.0f };
-		float radius = 0.0f; // 0以下は無効
+		FALU_PROP(glm::vec3, center, glm::vec3(0.0f), FieldAttr::Range(0.0f, 0.0f, 0.05f));
+		FALU_PROP(float, radius, 0.0f, FieldAttr::Range(0.0f, 100.0f, 0.02f).Tip("0以下は無効"));
 	};
 
 	/// @brief 布が動く際のパラメータ

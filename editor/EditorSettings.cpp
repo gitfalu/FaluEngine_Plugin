@@ -33,6 +33,9 @@ namespace Editor
 			m_claudeApiKey = j.value("claudeApiKey", m_claudeApiKey);
 			m_claudeModel = j.value("claudeModel", m_claudeModel);
 			m_language = j.value("language", m_language);
+			m_gameViewPreset = j.value("gameViewPreset", m_gameViewPreset);
+			m_gameViewCustomWidth = j.value("gameViewCustomWidth", m_gameViewCustomWidth);
+			m_gameViewCustomHeight = j.value("gameViewCustomHeight", m_gameViewCustomHeight);
 		}
 		catch (const std::exception& e)
 		{
@@ -46,6 +49,9 @@ namespace Editor
 		j["claudeApiKey"] = m_claudeApiKey;
 		j["claudeModel"] = m_claudeModel;
 		j["language"] = m_language;
+		j["gameViewPreset"] = m_gameViewPreset;
+		j["gameViewCustomWidth"] = m_gameViewCustomWidth;
+		j["gameViewCustomHeight"] = m_gameViewCustomHeight;
 
 		std::ofstream out(kSettingsPath);
 		if (!out.is_open())

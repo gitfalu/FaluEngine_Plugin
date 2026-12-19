@@ -3,6 +3,11 @@
 #include "FaluEngine/Entity.h"
 #include "FaluEngine/Component.h"
 #include "FaluEngine/Localization.h"
+#include "FaluEngine/ComponentRegistry.h"
+#include "ComponentFieldUI.h"
+#include "FaluEngine/Prefab.h"
+#include "FaluEngine/PropJson.h"
+#include "FaluEngine/NativeScriptRegistry.h"
 #include "scene/SceneManager.h"
 #include "asset/loaders/MaterialLoader.h"
 #include "asset/loaders/AnimationCache.h"
@@ -26,6 +31,7 @@ namespace Editor
 	void InspectorPanel::draw(FaluEngine::Scene* scene, entt::entity selected,ID3D11Device* device)
 	{
 		ImGui::Begin("Inspector");
+		setFieldContext(scene);
 
 		if (!scene || selected == entt::null)
 		{
@@ -55,6 +61,38 @@ namespace Editor
 		if (ImGui::InputText(TR("Category (Tag)"), catbuf, sizeof(catbuf)))
 			tag.category = catbuf;
 
+		//===== 物理の衝突レイヤー
+		{
+			ImGui::SetNextItemWidth(150.0f);
+			ImGui::SliderInt(TR("Layer"), &tag.layer, 0, 31);
+		}
+
+		//== Prefab ===
+		{
+			FaluEngine::Entity prefabEntity(selected, scene);
+			if (FaluEngine::Prefab::isInstanceRoot(prefabEntity))
+			{
+				ImGui::PushID("PrefabHeader");
+				ImGui::TextColored(ImVec4(0.45f, 0.75f, 1.0f, 1.0f), "%s: %s", TR("Prefab"),
+					FaluEngine::Prefab::getPath(prefabEntity).c_str());
+				if (ImGui::Button(TR("Apply")))
+					m_prefabRequest = { PrefabActions::Kind::Apply,selected,entt::null,{} };
+				ImGui::SameLine();
+				if (ImGui::Button(TR("Revert")))
+					m_prefabRequest = { PrefabActions::Kind::Revert,selected,entt::null,{} };
+
+				ImGui::SameLine();
+				if (ImGui::Button(TR("Unpack")))
+					m_prefabRequest = { PrefabActions::Kind::Unpack,selected,entt::null,{} };
+
+				ImGui::PopID();
+			}
+			else if (auto owner = FaluEngine::Prefab::findOwningRoot(prefabEntity); owner.isValid())
+			{
+				ImGui::TextDisabled("%s: %s", TR("Part of prefab"), FaluEngine::Prefab::getPath(owner).c_str());
+			}
+		}
+
 		ImGui::Separator();
 
 		drawTransformComponent(scene, selected);
@@ -66,7 +104,6 @@ namespace Editor
 		//=== 物理シミュ ======
 		drawRippleComponent(scene, selected);
 		drawClothComponent(scene, selected);
-		drawWindComponent(scene, selected);
 		drawRiverComponent(scene, selected);
 
 		//==== Script ====
@@ -83,6 +120,15 @@ namespace Editor
 		drawImageComponent(scene, selected);
 		drawSpriteAnimatorComponent(scene, selected);
 		drawButtonComponent(scene, selected);
+
+		//==== ComponentRegistry ====
+		drawRegistryComponents(scene, selected, [](entt::id_type t)
+			{
+				return t == entt::type_hash<FaluEngine::RippleComponent>::value()
+					|| t == entt::type_hash<FaluEngine::ClothComponent>::value()
+					|| t == entt::type_hash<FaluEngine::RiverFlowComponent>::value()
+					|| t == entt::type_hash<FaluEngine::PrefabInstanceComponent>::value();
+			});
 
 		ImGui::Spacing();
 
@@ -284,18 +330,79 @@ namespace Editor
 			if (ImGui::Combo("Body Type", &bodyType, bodyTypes, 3))
 				rb.bodyType = static_cast<FaluEngine::BodyType>(bodyType);
 
-			const char* shapes[] = { "Box","Sphere","Capsule" };
-			int shape = static_cast<int>(rb.shape);
-			if (ImGui::Combo(TR("Shape"), &shape, shapes, 3))
-				rb.shape = static_cast<FaluEngine::ColliderShape>(shape);
+			// 地形はTerrain側で管理を行うため表示しない
+			if (rb.shape == FaluEngine::ColliderShape::HeightField)
+			{
+				ImGui::TextDisabled("%s", TR("Shape: HeightField (managed by Terrain)"));
+			}
+			else
+			{
+				struct ShapeItem { const char* label; FaluEngine::ColliderShape shape; };
+				static const ShapeItem kShapes[] = {
+					{"Box", FaluEngine::ColliderShape::Box},
+					{"Sphere", FaluEngine::ColliderShape::Sphere},
+					{"Capsule", FaluEngine::ColliderShape::Capsule},
+					{"Cylinder", FaluEngine::ColliderShape::Cylinder},
+					{"ConvexHull", FaluEngine::ColliderShape::ConvexHull},
+					{"Mesh", FaluEngine::ColliderShape::Mesh},
+				};
+				int current = 0;
+				for (int i = 0; i < IM_ARRAYSIZE(kShapes); ++i)
+				{
+					if (kShapes[i].shape == rb.shape) current = i;
+				}
+
+				if (ImGui::BeginCombo(TR("Shape"), kShapes[current].label))
+				{
+					for (int i = 0; i < IM_ARRAYSIZE(kShapes); ++i)
+					{
+						const bool selectedItem = (i == current);
+						if (ImGui::Selectable(kShapes[i].label, selectedItem))
+							rb.shape = kShapes[i].shape;
+						if (selectedItem) ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+			}
 
 			if (rb.shape == FaluEngine::ColliderShape::Box)
 				ImGui::DragFloat3(TR("half Extents"), glm::value_ptr(rb.halfExtents),0.01f,0.01f,100.0f);
 			if (rb.shape == FaluEngine::ColliderShape::Sphere || 
-				rb.shape == FaluEngine::ColliderShape::Capsule)
+				rb.shape == FaluEngine::ColliderShape::Capsule ||	
+				rb.shape == FaluEngine::ColliderShape::Cylinder)
 				ImGui::DragFloat(TR("Radius"), &rb.radius, 0.01f, 0.01f, 100.0f);
 			if (rb.shape == FaluEngine::ColliderShape::Capsule)
+			{
+				ImGui::DragFloat(TR("Height (cylinder part)"), &rb.height, 0.01f, 0.01f, 100.0f);
+				ImGui::SameLine(); ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", TR("Capsule total height = Height + Radius * 2"));
+			}
+			if (rb.shape == FaluEngine::ColliderShape::Cylinder)
 				ImGui::DragFloat(TR("Height"), &rb.height, 0.01f, 0.01f, 100.0f);
+			
+			if (rb.shape == FaluEngine::ColliderShape::ConvexHull || rb.shape == FaluEngine::ColliderShape::Mesh)
+			{
+				const bool hasMesh = scene->registry().all_of<FaluEngine::MeshComponent>(entity) &&
+					!scene->registry().get<FaluEngine::MeshComponent>(entity).meshPath.empty();
+				if (!hasMesh)
+					ImGui::TextColored({ 1.0f,0.6f,0.2f,1.0f }, "%s", TR("This shape needs a MeshComponent with a mesh."));
+				if (rb.shape == FaluEngine::ColliderShape::Mesh && rb.bodyType == FaluEngine::BodyType::Dynamic)
+					ImGui::TextColored({ 1.0f,0.6f,0.2f,1.0f }, "%s", TR("Mesh colliders cannot be Dynamic (will be Static).Use Convex Hull."));
+			}
+
+			if (rb.shape != FaluEngine::ColliderShape::HeightField)
+			{
+				ImGui::DragFloat3(TR("Center"), glm::value_ptr(rb.center), 0.01f);
+				ImGui::Checkbox(TR("Scale With Transform"), &rb.scaleWithTransform);
+			}
+
+			ImGui::Checkbox(TR("Is Trigger"), &rb.isTrigger);
+			if (rb.isTrigger)
+			{
+				ImGui::SameLine(); ImGui::TextDisabled("(?)");
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", TR("No physical response. onTriggetEnter/Stay/Exit are called on NativeScripts."));
+			}
 
 			ImGui::DragFloat(TR("Mass"), &rb.mass, 0.1f, 0.01f, 1000.0f);
 			ImGui::DragFloat(TR("Restitution"), &rb.restitution, 0.01f, 0.0f, 1.0f);
@@ -423,51 +530,9 @@ namespace Editor
 		{
 			auto& r = scene->registry().get<FaluEngine::RippleComponent>(entity);
 
-			ImGui::Checkbox(TR("Simulate"), &r.simulate);
-
-			int res = static_cast<int>(r.resolution);
-			if (ImGui::DragInt(TR("Resolution"), &res, 1.0f, 2, 512))
-				r.resolution = static_cast<uint32_t>(res);
-			ImGui::DragFloat(TR("Size X"), &r.sizeX, 0.5f, 0.1f, 2000.0f);
-			ImGui::DragFloat(TR("Size Z"), &r.sizeZ, 0.5f, 0.1f, 2000.0f);
-			ImGui::Checkbox(TR("Centered"), &r.centered);
-			ImGui::DragFloat(TR("UV Tiling"), &r.uvTiling, 0.1f, 0.0f, 100.0f);
-
-			if (ImGui::TreeNodeEx(TR("Ripple"), ImGuiTreeNodeFlags_DefaultOpen))
-			{
-				ImGui::DragFloat(TR("Wave Speed"), &r.waveSpeed, 0.1f, 0.0f, 50.0f);
-				ImGui::DragFloat(TR("Damping"), &r.damping, 0.01f, 0.0f, 10.0f);
-				ImGui::DragFloat(TR("Max Height"), &r.maxHeight, 0.01f, 0.01f, 10.0f);
-				ImGui::DragInt(TR("Absorb Width"), &r.absorbWidth, 1.0f, 0, 64);
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNode(TR("Swell (Gerstner)")))
-			{
-				ImGui::DragFloat(TR("Time Scale"), &r.waveTimeScale, 0.01f, 0.0f, 10.0f);
-				for (int i = 0; i < 4; ++i)
-				{
-					ImGui::PushID(i);
-					ImGui::TextDisabled("Wave %d", i);
-					ImGui::DragFloat(TR("Amplitude"), &r.waves[i].amplitude, 0.005f, 0.0f, 5.0f);
-					ImGui::DragFloat(TR("Wavelength"), &r.waves[i].wavelength, 0.1f, 0.1f, 200.0f);
-					ImGui::DragFloat(TR("Direction"), &r.waves[i].directionDeg, 1.0f, -360.0f, 360.0f);
-					ImGui::DragFloat(TR("Steepness"), &r.waves[i].steepness, 0.01f, 0.0f, 1.0f);
-					ImGui::PopID();
-				}
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNode(TR("Rain")))
-			{
-				ImGui::DragFloat(TR("Drops / sec"), &r.dropPerSecond, 0.1f, 0.0f, 200.0f);
-				ImGui::DragFloat(TR("Drop Strength"), &r.dropStrength, 0.01f, 0.0f, 5.0f);
-				ImGui::DragFloat(TR("Drop Radius"), &r.dropRadius, 0.05f, 0.05f, 20.0f);
-				int seed = static_cast<int>(r.seed);
-				if (ImGui::DragInt(TR("Seed"), &seed, 1.0f, 1, 1000000))
-					r.seed = static_cast<uint32_t>(seed);
-				ImGui::TreePop();
-			}
+			// パラメータはPropにより自動的に表示
+			if (auto* d = FaluEngine::ComponentRegistry::get().findByType(entt::type_hash<FaluEngine::RippleComponent>::value()))
+				if (drawFields(d->fields, &r)) FaluEngine::SceneManager::get().markDirty();
 
 			if (ImGui::Button(TR("Drop at Center")))
 			{
@@ -491,48 +556,8 @@ namespace Editor
 		{
 			auto& c = scene->registry().get<FaluEngine::ClothComponent>(entity);
 
-			ImGui::Checkbox(TR("Simulate"), &c.simulate);
-
-			int rx = static_cast<int>(c.resX), ry = static_cast<int>(c.resY);
-			if (ImGui::DragInt(TR("Resolution X"), &rx, 1.0f, 2, 120)) c.resX = static_cast<uint32_t>(rx);
-			if (ImGui::DragInt(TR("Resolution Y"), &ry, 1.0f, 2, 120)) c.resY = static_cast<uint32_t>(ry);
-			ImGui::DragFloat(TR("Width"), &c.width, 0.005f, 0.05f, 100.0f);
-			ImGui::DragFloat(TR("Height"), &c.height, 0.005f, 0.05f, 100.0f);
-			const char* pinItems[] = { "Top Edge","Top Corners","None" };
-			ImGui::Combo(TR("Pin"), &c.pinMode, pinItems, 3);
-			ImGui::Checkbox(TR("Double Sided"), &c.doubleSided);
-			ImGui::DragFloat(TR("UV Tiling"), &c.uvTiling, 0.05f, 0.0f, 50.0f);
-
-			if (ImGui::TreeNodeEx(TR("Physics"), ImGuiTreeNodeFlags_DefaultOpen))
-			{
-				ImGui::DragInt(TR("Substeps"), &c.substeps, 0.2f, 1, 16);
-				ImGui::DragInt(TR("Iterations"), &c.iterations, 0.2f, 1, 32);
-				ImGui::SliderFloat(TR("Stiffness"), &c.stiffness, 0.0f, 1.0f);
-				ImGui::SliderFloat(TR("Bend Stiffness"), &c.bendStiffness, 0.0f, 1.0f);
-				ImGui::DragFloat(TR("Damping"), &c.damping, 0.01f, 0.0f, 10.0f);
-				ImGui::DragFloat(TR("Gravity"), &c.gravity, 0.1f, 0.0f, 50.0f);
-				ImGui::DragFloat(TR("Area Density"), &c.areaDensity, 0.01f, 0.01f, 10.0f);
-				ImGui::DragFloat(TR("Air Drag"), &c.airDrag, 0.005f, 0.0f, 5.0f);
-				ImGui::DragFloat(TR("Wind Influence"), &c.windInfluence, 0.05f, 0.0f, 10.0f);
-				ImGui::DragFloat(TR("Thickness"), &c.thickness, 0.001f, 0.0f, 0.5f);
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNode(TR("Collision")))
-			{
-				ImGui::Checkbox(TR("Ground"), &c.groundEnabed);
-				ImGui::DragFloat(TR("Ground Y"), &c.groundY, 0.05f);
-				ImGui::SliderFloat(TR("Friction"), &c.friction, 0.0f, 1.0f);
-				for (int i = 0; i < 4; ++i)
-				{
-					ImGui::PushID(i);
-					ImGui::TextDisabled("Sphere %d (radius 0 = off)", i);
-					ImGui::DragFloat3(TR("Center"), &c.spheres[i].center.x, 0.05f);
-					ImGui::DragFloat(TR("Radius"), &c.spheres[i].radius, 0.02f, 0.0f, 100.0f);
-					ImGui::PopID();
-				}
-				ImGui::TreePop();
-			}
+			if (auto* d = FaluEngine::ComponentRegistry::get().findByType(entt::type_hash<FaluEngine::ClothComponent>::value()))
+				if (drawFields(d->fields, &c)) FaluEngine::SceneManager::get().markDirty();
 
 			if (ImGui::Button(TR("Reset Cloth")))
 			{
@@ -546,22 +571,6 @@ namespace Editor
 		}
 	}
 
-	void InspectorPanel::drawWindComponent(FaluEngine::Scene* scene, entt::entity entity)
-	{
-		if (!drawComponentHeader<FaluEngine::WindComponent>("Wind", scene, entity)) return;
-		{
-			auto& w = scene->registry().get<FaluEngine::WindComponent>(entity);
-			ImGui::Checkbox(TR("Enabled"), &w.enabled);
-			ImGui::DragFloat(TR("Direction (deg)"), &w.params.directionDeg, 1.0f, -360.0f, 360.0f);
-			ImGui::DragFloat(TR("Pitch (deg)"), &w.params.pitchDeg, 1.0f, -90.0f, 90.0f);
-			ImGui::DragFloat(TR("Speed (m/s)"), &w.params.speed,0.1f, 0.0f, 100.0f);
-			ImGui::SliderFloat(TR("Gust Strength"), &w.params.gustStrength, 0.0f, 1.5f);
-			ImGui::DragFloat(TR("Gust Frequency"), &w.params.gustFrequency, 0.01f, 0.0f, 5.0f);
-			ImGui::DragFloat(TR("Turbulence"), &w.params.turbulence, 0.01f,0.0f, 1.0f);
-			ImGui::DragFloat(TR("Turbulence Scale"), &w.params.turbulenceScale, 0.01f, 0.0f,3.0f);
-		}
-	}
-
 	void InspectorPanel::drawRiverComponent(FaluEngine::Scene* scene, entt::entity entity)
 	{
 		if (!drawComponentHeader<FaluEngine::RiverFlowComponent>("River", scene, entity)) return;
@@ -569,67 +578,23 @@ namespace Editor
 			auto& r = scene->registry().get<FaluEngine::RiverFlowComponent>(entity);
 			auto& p = r.params;
 
-			ImGui::Checkbox(TR("Simulate"), &r.simulate);
-			ImGui::DragFloat(TR("Width"), &p.width, 0.05f, 0.05f, 200.0f);
+			if (auto* d = FaluEngine::ComponentRegistry::get().findByType(entt::type_hash<FaluEngine::RiverFlowComponent>::value()))
+				if (drawFields(d->fields, &r)) FaluEngine::SceneManager::get().markDirty();
 
-			int ls = static_cast<int>(p.lengthSegments), ws = static_cast<int>(p.widthSegments);
-			if (ImGui::DragInt(TR("Length Segments"), &ls, 1.0f, 2, 1024)) p.lengthSegments = static_cast<uint32_t>(ls);
-			if (ImGui::DragInt(TR("Width Segments"), &ws, 1.0f, 1, 64)) p.widthSegments = static_cast<uint32_t>(ws);
+			// 経路から情報と警告を計算
 			if (r.path.valid())
 			{
-				const float seg = r.path.length() / static_cast<float>((std::max)(p.lengthSegments, 1u));
+				const float seg = r.path.length() / static_cast<float>((std::max<uint32_t>)(p.lengthSegments, 1u));
 				ImGui::TextDisabled(TR("Length %.1f m / %.2f m per segment"), r.path.length(), seg);
 				if (p.waveLength < seg * 4.0f)
 					ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", TR("Wave Length is too short for the segment size(aliasing)"));
 			}
 
-			if (ImGui::TreeNodeEx(TR("Flow"), ImGuiTreeNodeFlags_DefaultOpen))
-			{
-				ImGui::DragFloat(TR("Flow Speed"), &p.flowSpeed, 0.05f, 0.0f, 50.0f);
-				ImGui::DragFloat(TR("Wave Amplitude"), &p.waveAmplitude, 0.005f, 0.0f, 5.0f);
-				ImGui::DragFloat(TR("Wave Length"), &p.waveLength, 0.05f, 0.05f, 100.0f);
-				ImGui::DragFloat(TR("Cross Amplitude"), &p.crossAmplitude, 0.005f, 0.0f, 5.0f);
-				ImGui::DragFloat(TR("Cross Length"), &p.crossLength, 0.05f, 0.05f, 100.0f);
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNode(TR("UV")))
-			{
-				ImGui::DragFloat(TR("UV Length (m)"), &p.uvLength, 0.05f, 0.05f, 200.0f);
-				ImGui::DragFloat(TR("UV Width Tiles"), &p.uvWidthTiles, 0.05f, 0.0f, 50.0f);
-				ImGui::Checkbox(TR("UV Scroll"), &p.uvScroll);
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNodeEx(TR("Path Points"), ImGuiTreeNodeFlags_DefaultOpen))
-			{
-				for (size_t i = 0; i < r.points.size(); ++i)
-				{
-					ImGui::PushID(static_cast<int>(i));
-					ImGui::DragFloat3("##pt", &r.points[i].x, 0.1f);
-					ImGui::PopID();
-				}
-				if (ImGui::Button(TR("Add Point")))
-				{
-					glm::vec3 next = r.points.empty() ? glm::vec3(0.0f) : r.points.back();
-					if (r.points.size() >= 2)
-						next += glm::normalize(r.points.back() - r.points[r.points.size() - 2] + glm::vec3(1e-4f, 0.0f, 1e-4f)) * 5.0f;
-					else
-						next.z += 5.0f;
-					r.points.push_back(next);
-				}
-				ImGui::SameLine();
-				if (ImGui::Button(TR("Remove Last")) && r.points.size() > 2)
-					r.points.pop_back();
-				ImGui::TreePop();
-			}
-
 			ImGui::Separator();
 			ImGui::TextDisabled(TR("Verts: %u"), r.stats.vertexCount);
-			ImGui::TextDisabled(TR("Step %.3f ms / Mesh %.3f ms / Avg %.3 ms"),
+			ImGui::TextDisabled(TR("Step %.3f ms / Mesh %.3f ms / Avg %.3f ms"),
 				r.stats.stepMs, r.stats.meshMs, r.stats.avgTotalMs);
 		}
-
 	}
 
 	void InspectorPanel::drawScriptComponent(FaluEngine::Scene* scene, entt::entity entity)
@@ -658,12 +623,40 @@ namespace Editor
 				if (ImGui::Selectable(name.c_str(), isSelected))
 				{
 					nsc.bindByName(name);
+					nsc.scriptFields.clear();
 					nsc.instance = nullptr;
 					nsc.initialize = false;
 					FaluEngine::SceneManager::get().markDirty();
 				}
 			}
 			ImGui::EndCombo();
+		}
+
+		// FALU_PROPの宣言変数を自動UI
+		if (!nsc.scriptName.empty())
+		{
+			const auto& fields = FaluEngine::NativeScriptRegistry::get().getFields(nsc.scriptName);
+			if (!fields.empty())
+			{
+				ImGui::Separator();
+				if (nsc.instance)
+				{
+					drawFields(fields, static_cast<void*>(nsc.instance.get()));
+				}
+				else if (nsc.factory)
+				{
+					auto tmp = nsc.factory();
+					if (tmp)
+					{
+						FaluEngine::loadScriptFields(nsc, *tmp);
+						if (drawFields(fields, static_cast<void*>(tmp.get())))
+						{
+							FaluEngine::storeScriptFields(nsc, *tmp);
+							FaluEngine::SceneManager::get().markDirty();
+						}
+					}
+				}
+			}
 		}
 	}
 
@@ -700,6 +693,8 @@ namespace Editor
 				ImGui::Checkbox(TR("Soft Shadow"), &lc.softShadow);
 				ImGui::DragFloat(TR("Bias"), &lc.shadowBias, 0.0001f, 0.0f, 0.1f, "%.4f");
 				ImGui::DragFloat(TR("PCF Radius"), &lc.pcfRadius, 0.1f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Normal Bias"), &lc.shadowNormalBias, 0.05f, 0.0f, 5.0f);
+				ImGui::DragFloat(TR("Shadow Distance"), &lc.shadowDistance, 1.0f, 5.0f, 500.0f);
 			}
 		}
 	}
@@ -956,6 +951,8 @@ namespace Editor
 		auto& btn = scene->registry().get<FaluEngine::ButtonComponent>(entity);
 		{
 			ImGui::Checkbox(TR("Interactable"), &btn.interactable);
+			ImGui::Checkbox(TR("Focusable"), &btn.focusable);
+			ImGui::Checkbox(TR("DefaultFocus"), &btn.defaultFocus);
 			ImGui::ColorEdit4(TR("Normal Color"), &btn.normalColor.x);
 			ImGui::ColorEdit4(TR("Hovered Color"), &btn.hoveredColor.x);
 			ImGui::ColorEdit4(TR("Pressed Color"), &btn.pressedColor.x);
@@ -963,6 +960,7 @@ namespace Editor
 			ImGui::Separator();
 			ImGui::TextDisabled(TR("Hovered: %s"), btn.isHovered ? "true" : "false");
 			ImGui::TextDisabled(TR("Pressed: %s"), btn.isPressed ? "true" : "false");
+			ImGui::TextDisabled(TR("Focused: %s"), btn.isFocused ? "true" : "false");
 		}
 	}
 
@@ -1186,6 +1184,8 @@ namespace Editor
 
 		FaluEngine::Entity e(entity, scene);
 
+		drawRegistryAddMenu(scene, entity);
+		ImGui::Separator();
 
 		//====== Rendering ======
 		if (ImGui::BeginMenu(TR("Rendering")))
@@ -1338,56 +1338,6 @@ namespace Editor
 			}
 			ImGui::EndMenu();
 		}
-
-		//===== Water ======
-		if (ImGui::BeginMenu(TR("Water")))
-		{
-			if (!scene->registry().all_of<FaluEngine::RippleComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Ripple Water Component")))
-				{
-					FaluEngine::addRippleComponents(*scene, e, FaluEngine::RippleComponent{});
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-			ImGui::EndMenu();
-		}
-
-		//==== Cloth / Wind ======
-		if (ImGui::BeginMenu(TR("Cloth / Wind")))
-		{
-			if (!scene->registry().all_of<FaluEngine::ClothComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Cloth Component")))
-				{
-					FaluEngine::addClothComponents(*scene, e, FaluEngine::ClothComponent{});
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-			if (!scene->registry().all_of<FaluEngine::WindComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Wind Component")))
-				{
-					scene->registry().emplace<FaluEngine::WindComponent>(entity);
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-			ImGui::EndMenu();
-		}
-		//==== River =====
-		if (ImGui::BeginMenu(TR("River")))
-		{
-			if (!scene->registry().all_of<FaluEngine::RiverFlowComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("River Flow Component")))
-				{
-					FaluEngine::addRiverComponents(*scene, e, FaluEngine::RiverFlowComponent{});
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-			ImGui::EndMenu();
-		}
-
 
 		if (ImGui::BeginMenu(TR("Scripting")))
 		{

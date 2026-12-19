@@ -4,6 +4,7 @@
 #include <functional>
 #include <glm/glm.hpp>
 #include <FaluEngine/EngineExport.h>
+#include <FaluEngine/Prop.h>
 
 namespace FaluEngine {
 
@@ -40,20 +41,47 @@ namespace FaluEngine {
         }
         [[nodiscard]] Entity findEntityByName(const std::string& name);
 
+        /// @brief UUIDからエンティティを探す
+        /// @param uuid 
+        /// @return 
+        [[nodiscard]] Entity findEntityByUUID(uint64_t uuid);
+        /// @brief エンティティをInspectorで設定した参照から探す
+        /// @param ref 
+        /// @return 
+        [[nodiscard]] Entity findEntity(const EntityRef& ref);
+
         //===== UUID管理 ======
         const std::vector<entt::entity>& getRootOrder() const noexcept { return m_rootOrder; }
         void addToRootOrder(entt::entity e);
         void removeFromRootOrder(entt::entity e);
         void clearRootOrder() { m_rootOrder.clear(); }
+        
+        /// @brief ルートの並び順の中で指定のエンティティを指定の順番に移動する
+        /// @param e 
+        /// @param index 
+        void reorderRoot(entt::entity e, size_t index);
+
+        //===== Prefab ======
+        /// @brief プレハブデータから階層を生成してルートエンティティを返す
+        /// @param assetPath 
+        /// @return 
+        Entity instantiatePrefab(const std::string& assetPath);
+        Entity instantiatePrefab(const std::string& assetPath, Entity parent);
+
+        Entity instantiatePrefab(const AssetRef& prefab);
+        Entity instantiatePrefab(const AssetRef& prefab, Entity parent);
 
         void sampleAnimationPoses();
 
-    private:
+        /// @brief 親子関係を反映して全エンティティのTransformコンポーネントのワールドマトリクスを更新
         void updateWorldMatrices();
-        void renderShadowPass(class DX11Renderer* renderer);
+    private:
+        void renderShadowPass(class DX11Renderer* renderer,
+            const glm::mat4& camView,const glm::mat4& camProj);
         void collectLights(class DX11Renderer* renderer, bool useOwnCamera);
         void renderMeshes(class DX11Renderer* renderer);
         void renderSky(class DX11Renderer* renderer);
+        void renderPostProcess(class DX11Renderer* renderer);
         void renderUI(class DX11Renderer* renderer);
         void updateUILayout(DX11Renderer* renderer);
         void updateUIInteraction();
@@ -61,6 +89,7 @@ namespace FaluEngine {
         std::string    m_name;
         entt::registry m_registry;
         std::vector<entt::entity> m_rootOrder;
+        entt::entity m_uiFocus = entt::null;
     };
 
 } // namespace FaluEngine

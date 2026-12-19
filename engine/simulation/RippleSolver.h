@@ -6,6 +6,7 @@
  * \date   November 2026
  *********************************************************************/
 #pragma once
+#include <FaluEngine/Prop.h>
 #include <glm/glm.hpp>
 #include <vector>
 #include <cstdint>
@@ -18,11 +19,20 @@ namespace FaluEngine
 	/// @brief うねりの計算
 	struct GerstnerWave
 	{
-		float amplitude = 0.0f; // 0で無効
-		float wavelength = 10.0f;
-		float directionDeg = 0.0f; // XZ平面上の進行方向
-		float steepness = 0.5f; // 0..1
+		FALU_PROP(float, amplitude, 0.0f, FieldAttr::Range(0.0f, 5.0f, 0.005f).Tip("0で無効"));
+		FALU_PROP(float, wavelength, 10.0f, FieldAttr::Range(0.1f, 200.0f, 0.1f));
+		FALU_PROP(float, directionDeg, 0.0f, FieldAttr::Range(-360.0f, 360.0f, 1.0f).Tip("XZ平面進行方向"));
+		FALU_PROP(float, steepness, 0.5f, FieldAttr::Range(0.0f, 1.0f, 0.01f));
+		
+		static void initDefault(std::size_t i, GerstnerWave& w)
+		{
+			static constexpr float k[4][4] = { {0.25f,12.0f,0.0f,0.5f},
+				{0.12f,6.0f,35.0f,0.5f},{0.0f,4.0f,-50.0f,0.5f},{0.0f,2.5f,80.0f,0.5f}
+			};
+			w.amplitude = k[i][0]; w.wavelength = k[i][1]; w.directionDeg = k[i][2]; w.steepness = k[i][3];
+		}
 	};
+
 
 	struct RippleSolverParams
 	{
@@ -81,7 +91,7 @@ namespace FaluEngine
 			const float phase = k * (dirX * x + dirZ * z) - omega * time;
 			const float s = std::sin(phase), c = std::cos(phase);
 			// Q*k＊A <= 1 でとがりすぎを防ぐ
-			const float q = (std::min)(w.steepness, 1.0f / (std::max)(k * w.amplitude, 1e-4f));
+			const float q = (std::min<float>)(w.steepness, 1.0f / (std::max<float>)(k * w.amplitude, 1e-4f));
 			d.x += q * w.amplitude * dirX * c;
 			d.z += q * w.amplitude * dirZ * c;
 			d.y += w.amplitude * s;

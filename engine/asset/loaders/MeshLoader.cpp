@@ -2,6 +2,7 @@
 #include "core/Logger.h"
 #include "renderer/dx11/DX11Renderer.h"
 #include "core/PathResolver.h"
+#include "PrimitiveMeshBuilder.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
@@ -87,8 +88,138 @@ namespace FaluEngine {
         }
     }
 
-std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* device) {
-    
+    namespace
+    {
+        struct MeshColorSource
+        {
+            glm::vec4 materialColor = { 1.0f,1.0f,1.0f,1.0f };
+            bool useVertexColors = false;
+        };
+
+        bool textureFileAvailable(const aiMaterial* mat, aiTextureType type, const std::filesystem::path& modelDir)
+        {
+            const unsigned count = mat->GetTextureCount(type);
+            for (unsigned i = 0; i < count; ++i)
+            {
+                aiString texPath;
+                if (mat->GetTexture(type, i, &texPath) != AI_SUCCESS)  continue;
+                const std::string name = texPath.C_Str();
+                if (name.empty()) continue;
+                if (name[0] == '*') return true;
+                std::error_code ec;
+                std::filesystem::path p = std::filesystem::path(std::filesystem::u8path(name));
+                if (std::filesystem::exists(modelDir / p, ec))return true;
+                if (std::filesystem::exists(modelDir / p.filename(), ec))return true;
+            }
+            return false;
+        }
+
+        MeshColorSource analyzeMeshColor(const aiScene* scene, const aiMesh* mesh, const std::filesystem::path& modelDir)
+        {
+            MeshColorSource src;
+
+            if (scene && mesh->mMaterialIndex < scene->mNumMaterials)
+            {
+                const aiMaterial* mat = scene->mMaterials[mesh->mMaterialIndex];
+
+                const bool hasColorTexture =
+                    textureFileAvailable(mat, aiTextureType_DIFFUSE, modelDir) ||
+                    textureFileAvailable(mat, aiTextureType_BASE_COLOR, modelDir);
+                if (!hasColorTexture)
+                {
+                    aiColor4D c;
+                    bool found = (mat->Get(AI_MATKEY_BASE_COLOR, c) == AI_SUCCESS);
+                    if (!found) found = (mat->Get(AI_MATKEY_COLOR_DIFFUSE, c) == AI_SUCCESS);
+                    if (found) src.materialColor = glm::vec4(c.r, c.g, c.b, 1.0f);
+                }
+            }
+
+            //== 頂点カラー =====
+            if (mesh->HasVertexColors(0))
+            {
+                for (uint32_t v = 0; v < mesh->mNumVertices; ++v)
+                {
+                    const aiColor4D& c = mesh->mColors[0][v];
+                    if (c.r > 0.001f || c.g > 0.001f || c.b > 0.001f)
+                    {
+                        src.useVertexColors = true;
+                        break;
+                    }
+                }
+            }
+            return src;
+        }
+
+        glm::vec4 bakedVertexColor(const MeshColorSource& src, const aiMesh* mesh,uint32_t v)
+        {
+            glm::vec4 c = src.materialColor;
+            if (src.useVertexColors)
+            {
+                const aiColor4D& vc = mesh->mColors[0][v];
+                c.r *= vc.r; c.g *= vc.g; c.b *= vc.b;
+            }
+            c.a = 1.0f;
+            return c;
+        }
+    }
+
+    static std::shared_ptr<MeshAsset> createBuiltinMesh(const std::string& path, ID3D11Device* device)
+    {
+        PrimitiveType type;
+        if (!parseBuiltinMeshPath(path, type))
+        {
+            LOG_ERROR("MeshLoader: unknown builtin mesh '{}'", path);
+            return nullptr;
+        }
+
+        const PrimitiveMeshData data = buildPrimitiveMesh(type);
+        auto asset = std::make_shared<MeshAsset>();
+        asset->vertices.reserve(data.vertices.size());
+        for (const auto& src : data.vertices)
+        {
+            Vertex v{};
+            v.position = src.position;
+            v.color = { 1.0f,1.0f,1.0f,1.0f };
+            v.uv = src.uv;
+            v.normal = src.normal;
+            v.tangent = src.tangent;
+            v.bitangent = src.bitangent;
+            asset->vertices.push_back(v);
+        }
+
+        asset->indices = data.indices;
+        asset->subMeshes.push_back({ 0u,static_cast<uint32_t>(asset->indices.size()) });
+
+        if (device)
+        {
+            D3D11_BUFFER_DESC vbd = {};
+            vbd.ByteWidth = static_cast<UINT>(sizeof(Vertex) * asset->vertices.size());
+            vbd.Usage = D3D11_USAGE_IMMUTABLE;
+
+            vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA vData = {};
+            vData.pSysMem = asset->vertices.data();
+            device->CreateBuffer(&vbd, &vData, &asset->vertexBuffer);
+
+            D3D11_BUFFER_DESC ibd = {};
+            ibd.ByteWidth = static_cast<UINT>(sizeof(uint32_t) * asset->indices.size());
+            ibd.Usage = D3D11_USAGE_IMMUTABLE;
+            ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA iData = {};
+            iData.pSysMem = asset->indices.data();
+            device->CreateBuffer(&ibd, &iData, &asset->indexBuffer);
+        }
+
+        LOG_INFO("MeshLoader: created builtin '{}' ({} vertices, {} indices)",
+            path, asset->vertices.size(), asset->indices.size());
+        return asset;
+    }
+
+std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* device) 
+{
+    if (isBuiltinMeshPath(path))
+        return createBuiltinMesh(path, device);
+
     const auto fullPath = PathResolver::resolve(path);
     if (!std::filesystem::exists(fullPath))
     {
@@ -141,18 +272,15 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
         if (anyBones)
             extractBoneWeights(mesh, asset->skeleton, boneWeightData);
 
+        const MeshColorSource colorSource = analyzeMeshColor(scene, mesh, fullPath.parent_path());
+
         for (uint32_t v = 0; v < mesh->mNumVertices; ++v) {
             glm::vec3 position = {
                 mesh->mVertices[v].x,
                 mesh->mVertices[v].y,
                 mesh->mVertices[v].z};
             //-Color
-            glm::vec4 color = mesh->HasVertexColors(0)
-                ? glm::vec4(mesh->mColors[0][v].r,
-                            mesh->mColors[0][v].g,
-                            mesh->mColors[0][v].b,
-                            mesh->mColors[0][v].a)
-            : glm::vec4( 0.9f,0.9f,0.9f,1.0f );
+            const glm::vec4 color = bakedVertexColor(colorSource, mesh, v);
             //- UV
             glm::vec2 uv = mesh->HasTextureCoords(0)
                 ? glm::vec2(mesh->mTextureCoords[0][v].x,

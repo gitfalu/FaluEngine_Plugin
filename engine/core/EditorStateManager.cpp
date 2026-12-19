@@ -20,17 +20,12 @@ namespace FaluEngine
 	{
 		if (m_state != PlayState::Editing) return;
 
-		std::string tempPath = (std::filesystem::temp_directory_path() /
-			"falu_engine_play_snapshot.scene").string();
-
+		// スナップショットはメモリ上に保持する
 		SceneSerializer serializer(scene);
-		if (serializer.serialize(tempPath))
-		{
-			std::ifstream file(tempPath);
-			std::ostringstream ss;
-			ss << file.rdbuf();
-			m_snapshotJson = ss.str();
-		}
+
+		m_snapshotJson = serializer.serializeToString();
+		if (m_snapshotJson.empty())
+			LOG_ERROR("EditrStateManager: failed to take the play snapshot; Stop will not restore the scene");
 	
 		m_state = PlayState::Playing;
 		LOG_INFO("EditorStateManager: Play started (snapshot saved)");
@@ -60,17 +55,11 @@ namespace FaluEngine
 
 		if (!m_snapshotJson.empty())
 		{
-			std::string tempPath = (std::filesystem::temp_directory_path() /
-				"falu_engine_play_snapshot.scene").string();
-
-			std::ofstream file(tempPath);
-			file << m_snapshotJson;
-			file.close();
-
 			PhysicsSystem::get().unregisterScene(scene);
 
 			SceneSerializer serializer(scene);
-			serializer.deserialize(tempPath);
+			if (!serializer.deserializeFromString(m_snapshotJson))
+				LOG_ERROR("EditorStateManager: failed to restore the scene from the play snapshot");
 
 			PhysicsSystem::get().registerScene(scene);
 		}

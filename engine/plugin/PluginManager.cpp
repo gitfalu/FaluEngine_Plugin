@@ -3,6 +3,35 @@
 
 namespace FaluEngine {
 
+    namespace
+    {
+#ifdef _WIN32
+        std::wstring utf8ToWide(const std::string& value) 
+        {
+            if (value.empty())
+                return {};
+
+            const int length = MultiByteToWideChar(
+                CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()),
+                nullptr, 0);
+
+            if (length <= 0)
+                return {};
+
+            std::wstring result(static_cast<size_t>(length), L'\0');
+            if (MultiByteToWideChar(
+                CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()),
+                result.data(), length) <= 0)
+                return{};
+
+            return result;
+        }
+#endif // _WIN32
+
+    }
+
     PluginManager& PluginManager::get()
     {
         static PluginManager instance;
@@ -11,12 +40,25 @@ namespace FaluEngine {
 
 bool PluginManager::load(const std::string& dllPath) {
 #ifdef _WIN32
-    DllHandle handle = LoadLibraryA(dllPath.c_str());
+    const std::wstring widePath = utf8ToWide(dllPath);
+    if (widePath.empty())
+    {
+        LOG_ERROR("Plugin DLL path is not valid UTF-8: {}", dllPath);
+        return false;
+    }
+
+    DllHandle handle = LoadLibraryW(widePath.c_str());
 #else
     DllHandle handle = dlopen(dllPath.c_str(), RTLD_LAZY);
 #endif
     if (!handle) {
+#ifdef _WIN32
+        LOG_ERROR("Failed to load plugin DLL: {} Win32 error : {})",
+            dllPath,GetLastError());
+#else
         LOG_ERROR("Failed to load plugin DLL: {}", dllPath);
+#endif // _WIN32
+
         return false;
     }
 

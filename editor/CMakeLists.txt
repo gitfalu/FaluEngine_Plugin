@@ -4,10 +4,21 @@ add_library(FaluEditorModule SHARED
     main.cpp
     panels/HierarchyPanel.cpp
     panels/InspectorPanel.cpp
+    panels/ComponentFieldUI.cpp
+    panels/LogPanel.cpp
+    panels/BuildSettingsPanel.cpp
+    build/BuildSettings.cpp
+    build/BuildPipeline.cpp
+    build/PlatformUtil.cpp
+    prefab/PrefabActions.cpp
     panels/SceneViewPanel.cpp
+    sceneview/SceneViewOverlay.cpp
+    sceneview/SceneViewPicking.cpp
     panels/GameViewPanel.cpp
     panels/ContentBrowserPanel.cpp
     panels/LLMDebugPanel.cpp
+    panels/ProfilerPanel.cpp
+    DirectoryWatcher.cpp
     panels/AnimationEventPanel.cpp
     panels/FocusAnalysisPanel.cpp
     panels/SpriteEditorPanel.cpp
