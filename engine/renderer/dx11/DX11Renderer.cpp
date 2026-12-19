@@ -7,6 +7,7 @@
  *********************************************************************/
 
 #include "DX11Renderer.h"
+#include "renderer/RenderQueue.h"
 #include "core/Logger.h"
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Component.h"
@@ -1192,6 +1193,23 @@ bool DX11Renderer::createDefaultStates()
     dsd.DepthFunc = D3D11_COMPARISON_LESS;
     m_device->CreateDepthStencilState(&dsd, &m_depthStencilState);
 
+    {
+        D3D11_DEPTH_STENCIL_DESC tdsd = dsd;
+        tdsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        m_device->CreateDepthStencilState(&tdsd, &m_transparentDepthState);
+
+        D3D11_BLEND_DESC abd = {};
+        abd.RenderTarget[0].BlendEnable = TRUE;
+        abd.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        abd.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        abd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        abd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        abd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        abd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        abd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        m_device->CreateBlendState(&abd, &m_alphaBlendState);
+    }
+
     //-シャドウサンプラー作成
     D3D11_SAMPLER_DESC shadowSD = {};
     shadowSD.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_MIP_LINEAR;
@@ -1388,6 +1406,7 @@ void DX11Renderer::shutdown() {
 }
 
 void DX11Renderer::beginFrame() {
+    m_frameAllocator.reset(); // RenderQueue用の一時メモリをフレームの開始時にまとめて破棄
     m_gpuProfiler.beginFrame(m_context.Get());
     //-
     m_context->ClearRenderTargetView(m_rtv.Get(), m_clearColor);
@@ -1519,6 +1538,8 @@ namespace
         mat.useEmissiveMap = (material->cachedEmissiveMap && material->cachedEmissiveMap->srv) ? 1 : 0;
         mat.emissiveStrength = material->emissiveStrength;
         mat.emissiveColor = material->emissiveColor;
+        mat.alphaCutoff = (material->alphaMode == AlphaMode::Cutout)
+            ? (std::max)(material->alphaCutoff, 0.001f) : 0.0f;
 
     }
 
@@ -1906,13 +1927,18 @@ void DX11Renderer::updateShadowSettings(const ShadowSettingsCB& settings)
 
 void DX11Renderer::updateSkinningMatrices(const std::vector<glm::mat4>& boneMatrices)
 {
+    updateSkinningMatrices(boneMatrices.data(), boneMatrices.size());
+}
+
+void DX11Renderer::updateSkinningMatrices(const glm::mat4* boneMatrices,std::size_t boneCount)
+{
     D3D11_MAPPED_SUBRESOURCE mapped;
     if(FAILED(m_context->Map(m_skinningCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         return;
 
     // 一時バッファを経由せず、マップ先へ直接書き込む
     auto* dst = static_cast<glm::mat4*>(mapped.pData);
-    const size_t count = (std::min)(boneMatrices.size(), static_cast<size_t>(MAX_BONES));
+    const size_t count = boneMatrices ? (std::min)(boneCount, static_cast<size_t>(MAX_BONES)) : 0;
     for (size_t i = 0; i < count;++i)
     {
         dst[i] = glm::transpose(boneMatrices[i]);
@@ -1955,6 +1981,92 @@ void DX11Renderer::drawSkinnedSubMeshPBR(uint32_t indexOffset, uint32_t indexCou
     bindMaterialTextures(m_context.Get(), mat, material);
 
     m_context->DrawIndexed(indexCount, indexOffset, 0);
+}
+
+//======= RenderQueue =======
+void DX11Renderer::drawRenderQueue(const RenderQueue& queue)
+{
+    const float blendFactor[4] = { 0.0f,0.0f,0.0f,0.0f };
+    RenderPassType curPass = RenderPassType::Count;
+
+    auto setPassState = [&](RenderPassType p)
+        {
+            if (p == RenderPassType::Transparent)
+            {
+                m_context->OMSetBlendState(m_alphaBlendState.Get(), blendFactor, 0xffffffff);
+                m_context->OMSetDepthStencilState(m_transparentDepthState.Get(), 0);
+            }
+            else
+            {
+                m_context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+                m_context->OMSetDepthStencilState(m_depthStencilState.Get(), 0);
+            }
+            curPass = p;
+        };
+
+    for (const RenderItem& it : queue)
+    {
+        if (it.pass != curPass) setPassState(it.pass);
+
+        auto* vb = it.mesh->vertexBuffer.Get();
+        auto* ib = it.mesh->indexBuffer.Get();
+
+        if (m_boundVB != vb)
+        {
+            UINT stride = it.skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
+            m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+            m_boundVB = vb;
+        }
+        if (m_boundIB != ib)
+        {
+            m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
+            m_boundIB = ib;
+        }
+
+        if (it.skinned) updateSkinningMatrices(it.bones, it.boneCount);
+
+        for (const auto& sub : it.mesh->subMeshes)
+        {
+            if (it.skinned)
+                drawSkinnedSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world, it.material);
+            else
+                drawSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world, it.material);
+        }
+    }
+
+    // 半透明ステートを残さないようにする
+    if (curPass == RenderPassType::Transparent) setPassState(RenderPassType::Opaque);
+}
+
+void DX11Renderer::drawShadowQueue(const RenderQueue& queue)
+{
+    int lastSkinned = -1;
+    for (const RenderItem& it : queue)
+    {
+        const int skinned = it.skinned ? 1 : 0;
+        if (skinned != lastSkinned)
+        {
+            bindShadowVertexStage(it.skinned);
+            lastSkinned = skinned;
+        }
+        if (it.skinned) updateSkinningMatrices(it.bones, it.boneCount);
+
+        auto* vb = it.mesh->vertexBuffer.Get();
+        auto* ib = it.mesh->indexBuffer.Get();
+        if (m_boundVB != vb)
+        {
+            UINT stride = it.skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
+            m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+            m_boundVB = vb;
+        }
+        if (m_boundIB != ib)
+        {
+            m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
+            m_boundIB = ib;
+        }
+        for (const auto& sub : it.mesh->subMeshes)
+            drawShadowMesh(sub.indexOffset, sub.indexCount, *it.world);
+    }
 }
 
 //======== UI ============

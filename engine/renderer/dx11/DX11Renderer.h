@@ -24,6 +24,7 @@
 #include "asset/loaders/ShaderLoader.h"
 #include "asset/loaders/MaterialLoader.h"
 #include "asset/loaders/SkeletonType.h"
+#include "core/Memory/FrameAllocator.h"
 #include <FaluEngine/EngineExport.h>
 
 using Microsoft::WRL::ComPtr;
@@ -98,7 +99,7 @@ struct FALU_GRAPHICS_API MaterialCB {
     int useEmissiveMap = 0;         //-自己発光マップの使用フラグ
     float emissiveStrength = 1.0f;  //-発光強度
     glm::vec3 emissiveColor = { 0.0f,0.0f,0.0f };   //-発光色
-    float _matPad = 0.0f;           //-
+    float alphaCutoff = 0.0f;
 };
 
 /// @brief 影定数バッファ
@@ -327,9 +328,34 @@ public:
     [[nodiscard]] GPUProfiler& getGPUProfiler() noexcept { return m_gpuProfiler; }
 
     // Skinning
+    /// @brief 
+    /// @param boneMatrices 
     void updateSkinningMatrices(const std::vector<glm::mat4>& boneMatrices);
+    /// @brief ボーンの行列を登録済みのマトリクスから取得する
+    /// @param boneMatrices 
+    /// @param count 
+    void updateSkinningMatrices(const glm::mat4* boneMatrices, std::size_t count);
+    /// @brief スキンメッシュのPBR描画
+    /// @param indexOffset 
+    /// @param indexCount 
+    /// @param transform 
+    /// @param material 
     void drawSkinnedSubMeshPBR(uint32_t indexOffset, uint32_t indexCount,
         const glm::mat4& transform, struct MaterialAsset* material);
+
+    void restoreMainRenderTarget();
+
+    //==== RenderQueue =======
+    /// @brief フレームアロケーターを取得する
+    /// @return 
+    [[nodiscard]] FrameAllocator& frameAllocator() noexcept { return m_frameAllocator; }
+    /// @brief 描画順を整理したものを描画する
+    /// @param queue 
+    void drawRenderQueue(const class RenderQueue& queue);
+    /// @brief 整理済みのキューをシャドウパスとして描画
+    /// @param queue 
+    void drawShadowQueue(const class RenderQueue& queue);
+    
 
     // UI
     void drawUIQuad(const glm::vec2& position, const glm::vec2& size, float rotation,
@@ -391,9 +417,6 @@ private:
 
     void updateViewport();
 
-    void restoreMainRenderTarget();
-
-
 private:
     ComPtr<ID3D11Device>            m_device;
     ComPtr<ID3D11DeviceContext>     m_context;
@@ -423,6 +446,11 @@ private:
 
     ComPtr<ID3D11RasterizerState> m_rasterizerState;
     ComPtr<ID3D11DepthStencilState> m_depthStencilState;
+
+    // RenderQueue
+    ComPtr<ID3D11DepthStencilState> m_transparentDepthState;
+    ComPtr<ID3D11BlendState> m_alphaBlendState;
+    FrameAllocator m_frameAllocator;
 
     // EnvironmentMap
     std::unique_ptr<EnvironmentMap> m_environmentMap;

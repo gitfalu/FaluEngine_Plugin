@@ -50,7 +50,7 @@ cbuffer MaterialCB : register(b1)
     int useEmissiveMap;
     float emissiveStrength;
     float3 emissiveColor;
-    float _matPad;
+    float alphaCutoff;
 };
 
 Texture2D gAlbedoMap : register(t0);
@@ -190,7 +190,12 @@ float4 PS(PSInput pin) : SV_TARGET
     float4 albedo = albedoColor;
     if(useAlbedoMap != 0)
         albedo *= gAlbedoMap.Sample(gSampler, pin.uv);
-    albedo *= pin.color; // モデルがもつ頂点の色を適用
+    const float surfaceAlpha = albedo.a;
+    albedo *= pin.color;
+    albedo.a = surfaceAlpha;
+    
+    if (alphaCutoff > 0.0f)
+        clip(albedo.a - alphaCutoff + 1e-4f);
     
     // Calc PBR
     float metal = metallic;

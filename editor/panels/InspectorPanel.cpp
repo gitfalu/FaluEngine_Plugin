@@ -1081,6 +1081,22 @@ namespace Editor
 
 			ImGui::Separator();
 
+			//===== Render Mode ======
+			{
+				const char* modes[] = { "Opaque","Cutoff","Blend" };
+				int mode = static_cast<int>(material->alphaMode);
+				if (ImGui::Combo(TR("Alpha Mode"), &mode, modes, IM_ARRAYSIZE(modes)))
+				{
+					material->alphaMode = static_cast<FaluEngine::AlphaMode>(mode);
+					changed = true;
+				}
+				if (material->alphaMode == FaluEngine::AlphaMode::Cutout &&
+					ImGui::SliderFloat(TR("Alpha Cutoff"), &material->alphaCutoff, 0.0f, 1.0f))
+					changed = true;
+			}
+
+			ImGui::Separator();
+
 			//==== Emissive =====
 			if (ImGui::ColorEdit3(TR("Emissive Color"), glm::value_ptr(material->emissiveColor)))
 				changed = true;

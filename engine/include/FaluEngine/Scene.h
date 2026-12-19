@@ -79,7 +79,9 @@ namespace FaluEngine {
         void renderShadowPass(class DX11Renderer* renderer,
             const glm::mat4& camView,const glm::mat4& camProj);
         void collectLights(class DX11Renderer* renderer, bool useOwnCamera);
-        void renderMeshes(class DX11Renderer* renderer);
+        
+        void renderMeshes(class DX11Renderer* renderer,bool transparentPass = false);
+        
         void renderSky(class DX11Renderer* renderer);
         void renderPostProcess(class DX11Renderer* renderer);
         void renderUI(class DX11Renderer* renderer);

@@ -14,6 +14,7 @@
 #include "asset/loaders/MeshLoader.h"
 #include "asset/loaders/AnimationCache.h"
 #include "renderer/dx11/DX11Renderer.h"
+#include "renderer/RenderQueue.h"
 #include "script/ScriptEngine.h"
 #include "script/ScriptInstance.h"
 #include "physics/PhysicsSystem.h"
@@ -298,8 +299,10 @@ void Scene::onRender(bool useOwnCamera) {
         collectLights(renderer, useOwnCamera);
     }
     //-各種描画処理
-    renderMeshes(renderer);
+    renderMeshes(renderer,false);
     renderSky(renderer);
+    renderer->restoreMainRenderTarget();
+    renderMeshes(renderer, true);
     renderPostProcess(renderer);
     if (useOwnCamera)
     {
@@ -466,47 +469,36 @@ void Scene::renderShadowPass(DX11Renderer* renderer,
 
         renderer->beginShadowPass(lView, lProj);
 
-        auto meshView = m_registry.view<MeshComponent, TransformComponent>();
-        for (auto meshEntity : meshView)
         {
-            auto& mesh = meshView.get<MeshComponent>(meshEntity);
-            auto& transform = meshView.get<TransformComponent>(meshEntity);
-            if (!mesh.visible || !mesh.cachedMesh) continue;
-
-            bool skinned = mesh.cachedMesh->hasSkeleton;
-
-            renderer->bindShadowVertexStage(skinned);
-
-            if (skinned && m_registry.all_of<AnimatorComponent>(meshEntity))
+            auto allocScope = renderer->frameAllocator().scope();
+            auto meshView = m_registry.view<MeshComponent, TransformComponent>();
+            RenderQueue queue(renderer->frameAllocator(), meshView.size_hint());
+            for (auto meshEntity : meshView)
             {
-                auto& animator = m_registry.get<AnimatorComponent>(meshEntity);
-                if (animator.boneMatrices.empty())
+                auto& mesh = meshView.get<MeshComponent>(meshEntity);
+                auto& transform = meshView.get<TransformComponent>(meshEntity);
+                if (!mesh.visible || !mesh.cachedMesh) continue;
+
+                RenderItem item;
+                item.mesh = mesh.cachedMesh.get();
+                item.world = &transform.worldMatrix;
+                item.entity = static_cast<uint32_t>(entt::to_integral(meshEntity));
+                item.skinned = item.mesh->hasSkeleton;
+                if (item.skinned)
                 {
-                    animator.boneMatrices.assign(
-                        mesh.cachedMesh->skeleton.bones.size(), glm::mat4(1.0f));
+                    if (auto* animator = m_registry.try_get<AnimatorComponent>(meshEntity))
+                    {
+                        if (animator->boneMatrices.empty())
+                            animator->boneMatrices.assign(
+                                item.mesh->skeleton.bones.size(), glm::mat4(1.0f));
+                        item.bones = animator->boneMatrices.data();
+                        item.boneCount = static_cast<uint32_t>(animator->boneMatrices.size());
+                    }
                 }
-                renderer->updateSkinningMatrices(animator.boneMatrices);
+                queue.push(item);
             }
-
-            auto* vb = mesh.cachedMesh->vertexBuffer.Get();
-            auto* ib = mesh.cachedMesh->indexBuffer.Get();
-            UINT stride = skinned ? sizeof(SkinnedVertex) : sizeof(Vertex);
-            UINT offset = 0;
-                
-            renderer->getContext()->IASetVertexBuffers(
-                0, 1, &vb, &stride, &offset);
-            renderer->setBoundVB(vb);
-
-            if (renderer->getBoundIB() != ib)
-            {
-                renderer->getContext()->IASetIndexBuffer(
-                    ib, DXGI_FORMAT_R32_UINT, 0);
-                renderer->setBoundIB(ib);
-            }
-            for (const auto& sub : mesh.cachedMesh->subMeshes)
-                renderer->drawShadowMesh(sub.indexOffset, sub.indexCount,
-                    transform.worldMatrix);
-
+            queue.sort(RenderQueue::SortMode::DepthOnly);
+            renderer->drawShadowQueue(queue);
         }
         renderer->endShadowPass();
 
@@ -605,14 +597,22 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
     renderer->updateLights(lightCB);
 }
 
-void Scene::renderMeshes(DX11Renderer* renderer)
+void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
 {
-    FALU_RENDER_SCOPE(renderer, "Meshes");
+    FALU_RENDER_SCOPE(renderer, transparentPass ? "Meshes(Transparent)" : "Meshes");
     //-パス内で不変のリソース(IBL/環境マップ/シャドウ)は描画ごとではなく一回だけバインド
     renderer->bindPBRFrameResources();
 
-    // MeshComponent を持つエンティティをレンダラーへ送る
+    renderer->setBoundVB(nullptr);
+    renderer->setBoundIB(nullptr);
+
+    // カメラ位置
+    const glm::vec3 camPos = glm::vec3(glm::inverse(renderer->getView())[3]);
+
+    auto allocScope = renderer->frameAllocator().scope();
     auto meshView = m_registry.view<MeshComponent, TransformComponent>();
+    RenderQueue queue(renderer->frameAllocator(), meshView.size_hint());
+
     for (auto entity : meshView)
     {
         auto& mesh = meshView.get<MeshComponent>(entity);
@@ -652,57 +652,38 @@ void Scene::renderMeshes(DX11Renderer* renderer)
             }
         }
 
-        auto* vb = mesh.cachedMesh->vertexBuffer.Get();
-        auto* ib = mesh.cachedMesh->indexBuffer.Get();
-        if (renderer->getBoundVB() != vb) {
-            UINT stride = mesh.cachedMesh->hasSkeleton ?
-                sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
-            renderer->getContext()->IASetVertexBuffers(
-                0, 1, &vb, &stride, &offset);
-            renderer->setBoundVB(vb);
-        }
-
-        if (renderer->getBoundIB() != ib)
+        RenderItem item;
+        item.mesh = mesh.cachedMesh.get();
+        item.material = mat;
+        item.world = &transform.worldMatrix;
+        item.entity = static_cast<uint32_t>(entt::to_integral(entity));
+        item.skinned = item.mesh->hasSkeleton;
+        item.distSq = glm::dot(
+            glm::vec3(transform.worldMatrix[3]) - camPos,
+            glm::vec3(transform.worldMatrix[3]) - camPos);
+        if(item.skinned)
         {
-            renderer->getContext()->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
-            renderer->setBoundIB(ib);
+            if(auto* animator = m_registry.try_get<AnimatorComponent>(entity))
+            {
+                if (animator->boneMatrices.empty())
+                    animator->boneMatrices.assign(
+                        item.mesh->skeleton.bones.size(), glm::mat4(1.0f));
+                item.bones = animator->boneMatrices.data();
+                item.boneCount = static_cast<uint32_t>(animator->boneMatrices.size());
+            }
         }
-
-        //-ボーンを持つメッシュは行列を一回だけ送る
-        const bool skinnedMesh = mesh.cachedMesh->hasSkeleton;
-        if (skinnedMesh)
+        switch (mat ? mat->alphaMode : AlphaMode::Opaque)
         {
-            if (m_registry.all_of<AnimatorComponent>(entity))
-            {
-                auto& animator = m_registry.get<AnimatorComponent>(entity);
-
-                if (animator.boneMatrices.empty())
-                {
-                    animator.boneMatrices.assign(
-                        mesh.cachedMesh->skeleton.bones.size(), glm::mat4(1.0f)
-                    );
-                }
-                renderer->updateSkinningMatrices(animator.boneMatrices);
-            }
-            else
-            {
-                static thread_local std::vector<glm::mat4> identityMatrices;
-                identityMatrices.assign(mesh.cachedMesh->skeleton.bones.size(), glm::mat4(1.0f));
-                renderer->updateSkinningMatrices(identityMatrices);
-            }
+        case AlphaMode::Cutout: item.pass = RenderPassType::AlphaTest; break;
+        case AlphaMode::Blend: item.pass = RenderPassType::Transparent; break;
+        default: item.pass = RenderPassType::Opaque; break;
         }
-        for (const auto& sub : mesh.cachedMesh->subMeshes)
-        {
-            if (skinnedMesh)
-            {
-                renderer->drawSkinnedSubMeshPBR(sub.indexOffset, sub.indexCount, transform.worldMatrix, mat);
-            }
-            else
-            {
-                renderer->drawSubMeshPBR(sub.indexOffset, sub.indexCount, transform.worldMatrix, mat);
-            }
-        }
+        // 不透明系ト半透明を別の呼び出しで描画
+        if ((item.pass == RenderPassType::Transparent) != transparentPass) continue;
+        queue.push(item);
     }
+    queue.sort(RenderQueue::SortMode::Main);
+    renderer->drawRenderQueue(queue);
 }
 
 void Scene::renderSky(DX11Renderer* renderer)

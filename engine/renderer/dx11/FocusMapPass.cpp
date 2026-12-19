@@ -3,6 +3,7 @@
 #include "FaluEngine/Component.h"
 #include "asset/loaders/MeshLoader.h"
 #include "renderer/dx11/DX11Renderer.h"
+#include "renderer/RenderQueue.h"
 #include <d3dcompiler.h>
 #include <algorithm>
 #include <cmath>
@@ -299,8 +300,10 @@ namespace FaluEngine
 				m_context->Unmap(cb, 0);
 			}
 		};
-
+		// 描画対象をRenderqueueに積み、スキンの有無->メッシュ順でステート変更を減らす
+		m_frameAlloc.reset();
 		auto meshView = reg.view<MeshComponent, TransformComponent>();
+		RenderQueue queue(m_frameAlloc, meshView.size_hint());
 		for (auto e : meshView)
 		{
 			auto& mesh = meshView.get<MeshComponent>(e);
@@ -308,37 +311,53 @@ namespace FaluEngine
 			if (!mesh.visible || !mesh.cachedMesh) continue;
 			MeshAsset* ma = mesh.cachedMesh.get();
 			if (!ma->vertexBuffer || !ma->indexBuffer) continue;
-			if (out.entities.size() >= 65535) break;
 
 			const int catId = categoryIdOf(reg, e, settings);
 			if (catId == 0) continue;
 
-			out.entities.push_back(e);
+			RenderItem item;
+			item.mesh = ma;
+			item.world = &tr.worldMatrix;
+			item.entity = static_cast<uint32_t>(entt::to_integral(e));
+			item.userData = static_cast<uint32_t>(catId);
+			item.skinned = ma->hasSkeleton;
+			if (item.skinned)
+			{
+				if (auto* anim = reg.try_get<AnimatorComponent>(e))
+				{
+					item.bones = anim->boneMatrices.data();
+					item.boneCount = static_cast<uint32_t>(anim->boneMatrices.size());
+				}
+			}
+			queue.push(item);
+		}
+		queue.sort(RenderQueue::SortMode::DepthOnly);
+
+		for(const RenderItem& it : queue)
+		{
+			if (out.entities.size() >= 65535) break;
+
+			out.entities.push_back(static_cast<entt::entity>(it.entity));
 			const uint32_t idx = static_cast<uint32_t>(out.entities.size());
 			const float idColor[4] = {
-				static_cast<float>(catId) / 255.0f,
+				static_cast<float>(it.userData) / 255.0f,
 				static_cast<float>(idx & 0xFF) / 255.0f,
 				static_cast<float>((idx >> 8) & 0xFF) / 255.0f,
 				1.0f
 			};
 			upload(m_cbId.Get(), idColor, sizeof(idColor));
 
-			const glm::mat4 mvp = glm::transpose(proj * view * tr.worldMatrix);
+			const glm::mat4 mvp = glm::transpose(proj * view * (*it.world));
 			upload(m_cbTransform.Get(), &mvp, sizeof(mvp));
 
-			const bool skinned = ma->hasSkeleton;
-			if (skinned)
+			MeshAsset* ma = it.mesh;
+			if (it.skinned)
 			{
 				glm::mat4 bones[MAX_BONES];
 				for (auto& b : bones) b = glm::mat4(1.0f);
-				if(auto* anim = reg.try_get<AnimatorComponent>(e))
-				{
-					const size_t n = (std::min)(anim->boneMatrices.size(), static_cast<size_t>(MAX_BONES));
-					for (size_t i = 0; i < n; ++i)
-					{
-						bones[i] = glm::transpose(anim->boneMatrices[i]);
-					}
-				}
+				const size_t n = (std::min)(static_cast<size_t>(it.boneCount), static_cast<size_t>(MAX_BONES));
+				for (size_t i = 0; i < n; ++i)
+					bones[i] = glm::transpose(it.bones[i]);
 				upload(m_cbSkin.Get(), bones, sizeof(bones));
 				m_context->VSSetShader(m_vsSkinned.Get(), nullptr, 0);
 				m_context->IASetInputLayout(m_layoutSkinned.Get());
@@ -350,10 +369,10 @@ namespace FaluEngine
 			}
 
 			ID3D11Buffer* vb = ma->vertexBuffer.Get();
-			UINT stride = skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
+			UINT stride = it.skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
 			m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
 			m_context->IASetIndexBuffer(ma->indexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
-			for(const auto& sub : ma->subMeshes)
+			for (const auto& sub : ma->subMeshes)
 				m_context->DrawIndexed(sub.indexCount, sub.indexOffset, 0);
 		}
 	}
