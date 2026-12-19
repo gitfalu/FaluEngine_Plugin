@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <FaluEngine/ENgineExport.h>
 #include <FaluEngine/FocusTypes.h>
+#include "core/Memory/FrameAllocator.h"
 
 namespace FaluEngine
 {
@@ -40,6 +41,7 @@ namespace FaluEngine
 		ID3D11Device* m_device = nullptr;
 		ID3D11DeviceContext* m_context = nullptr;
 		bool m_ready = false;
+		FrameAllocator m_frameAlloc{ 1u * 1024u * 1024u }; // Renderqueue用(analyzeごとにリセット)
 
 		ComPtr<ID3D11VertexShader> m_vsStatic, m_vsSkinned;
 		ComPtr<ID3D11PixelShader> m_ps;

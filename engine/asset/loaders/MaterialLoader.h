@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <memory>
 #include <glm/glm.hpp>
@@ -9,9 +10,20 @@
 
 namespace FaluEngine
 {
+	/// @brief 
+	enum class AlphaMode : uint8_t
+	{
+		Opaque = 0, // 不透明
+		Cutout, // アルファテスト
+		Blend, // 半透明
+	};
+
 	//=== Material Asset ====
 	struct MaterialAsset: public Asset
 	{
+		AlphaMode alphaMode = AlphaMode::Opaque;
+		float alphaCutoff = 0.5f; // Cutoutの閾値
+
 		glm::vec4 albedoColor = { 1.0f,1.0f,1.0f,1.0f };
 		std::string albedoMapPath;
 

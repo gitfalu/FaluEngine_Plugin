@@ -78,6 +78,10 @@ namespace FaluEngine
 		mat->vertexShaderPath = root.value("vertexShaderPath", "");
 		mat->pixelShaderPath = root.value("pixelShaderPath", "");
 
+		mat->alphaMode = static_cast<AlphaMode>(
+			std::clamp(root.value("alphaMode", 0), 0, 2));
+		mat->alphaCutoff = root.value("alphaCutoff", 0.5f);
+
 		mat->valid = true;
 		LOG_INFO("MaterialLoader:loaded '{}'", path);
 		return mat;
@@ -101,6 +105,9 @@ namespace FaluEngine
 
 		root["vertexShaderPath"] = material.vertexShaderPath;
 		root["pixelShaderPath"] = material.pixelShaderPath;
+
+		root["alphaMode"] = material.alphaMode;
+		root["alphaCutoff"] = material.alphaCutoff;
 
 		const auto fullPath = PathResolver::resolve(path);
 		std::ofstream file(fullPath);
