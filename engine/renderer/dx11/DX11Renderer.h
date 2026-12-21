@@ -409,6 +409,28 @@ private:
     void uploadTransformCB(const glm::mat4& world);
     void unbindPBRFrameResources();
 
+    //===== Instancing ======
+    /// @brief 
+    /// @return 
+    bool createInstancingResources();
+    /// @brief 
+    /// @param items 
+    /// @param count 
+    void drawInstancedBatchPBR(const struct RenderItem* items, uint32_t count);
+    /// @brief 
+    /// @param items 
+    /// @param count 
+    void drawInstancedBatchShadow(const struct RenderItem* items, uint32_t count);
+    /// @brief 
+    /// @param items 
+    /// @param count 
+    /// @param withNormal 
+    /// @param outFirstInstance 
+    bool uploadInstances(const struct RenderItem* items, uint32_t count, bool withNormal, uint32_t& outFirstInstance);
+    /// @brief 
+    /// @param vp 
+    void uploadInstanceVP(const glm::mat4& vp);
+
     bool createRenderTargetView();
     bool createDepthStencilView();
     bool createShaders(const std::filesystem::path& vsPath,const std::filesystem::path& psPath);
@@ -508,6 +530,21 @@ private:
     ComPtr<ID3D11InputLayout> m_skinnedInputLayout;
     ComPtr<ID3D11InputLayout> m_shadowSkinnedInputLayout;
     ComPtr<ID3D11Buffer> m_skinningCB;
+
+    // Material Instancing
+    struct InstanceData { glm::mat4 world; glm::mat4 normal; };
+    static constexpr uint32_t kInstanceCapacity = 8192;
+    static constexpr uint32_t kMinInstanceBatch = 2;
+    bool m_instancingAvailable = false;
+    ComPtr<ID3D11VertexShader> m_instancedVS;
+    ComPtr<ID3D11VertexShader> m_shadowInstancedVS;
+    ComPtr<ID3D11InputLayout> m_instancedInputLayout;
+    ComPtr<ID3D11InputLayout> m_shadowInstancedInputLayout;
+    ComPtr<ID3D11Buffer> m_instanceVB;
+    ComPtr<ID3D11Buffer> m_instanceVPCB;
+    uint32_t m_instanceCursor = kInstanceCapacity;
+    glm::mat4 m_lastInstanceVP = glm::mat4(1.0f);
+    bool m_instanceVPValid = false;
 
     // UI
     ComPtr<ID3D11VertexShader> m_uiVertexShader;

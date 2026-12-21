@@ -50,6 +50,8 @@ bool DX11Renderer::init(void* windowHandle, uint32_t width, uint32_t height) {
         return false;
     //-通常状態を初期化
     if (!createDefaultStates()) return false;
+    // インスタンシング用リソース
+    m_instancingAvailable = createInstancingResources();
 
     //-初回のみViewPortを一回更新
     updateViewport();
@@ -179,7 +181,7 @@ bool DX11Renderer::reloadShaders()
     flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
 #endif
 
-    ComPtr<ID3D11VertexShader> pbrVS, skinVS,shadowVS, shadowSkinVS, skyVS, uiVS;
+    ComPtr<ID3D11VertexShader> pbrVS, skinVS, shadowVS, shadowSkinVS, skyVS, uiVS, instVS, shadowInstVS;
     ComPtr<ID3D11PixelShader> pbrPS, skyPS, uiPS;
 
     // コンパイルを行うラムダ式
@@ -206,6 +208,9 @@ bool DX11Renderer::reloadShaders()
         buildVS("assets/shaders/PBR_Skinned.vert.hlsl", skinVS) &&
         buildVS("assets/shaders/ShadowDepth.vert.hlsl", shadowVS) &&
         buildVS("assets/shaders/ShadowDepth_Skinned.vert.hlsl", shadowSkinVS) &&
+        (!m_instancingAvailable || 
+            buildVS("assets/shaders/PBR_Instanced.vert.hlsl", instVS) && 
+            buildVS("assets/shaders/ShadowDepth_Instanced.vert.hlsl", shadowInstVS)) &&
         buildVS("assets/shaders/SkySphere.vert.hlsl", skyVS) &&
         buildPS("assets/shaders/SkySphere.pixel.hlsl", skyPS) &&
         buildVS("assets/shaders/UI.vert.hlsl", uiVS) &&
@@ -220,6 +225,7 @@ bool DX11Renderer::reloadShaders()
     m_vertexShader = pbrVS; m_pixelShader = pbrPS;
     m_skinnedVertexShader = skinVS;
     m_shadowVS = shadowVS; m_shadowSkinnedVS = shadowSkinVS;
+    if (m_instancingAvailable) { m_instancedVS = instVS; m_shadowInstancedVS = shadowInstVS; }
     m_skyVS = skyVS; m_skyPS = skyPS;
     m_uiVertexShader = uiVS; m_uiPixelShader = uiPS;
     
@@ -1600,6 +1606,204 @@ void FaluEngine::DX11Renderer::unbindPBRFrameResources()
     m_boundLayout = nullptr;
 }
 
+
+//======= Instancing =========
+
+bool DX11Renderer::createInstancingResources()
+{
+    UINT flags = 0;
+#ifdef ENGINE_DEBUG
+    flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+#endif
+    ComPtr<ID3DBlob> mainBlob, shadowBlob;
+    if (!compileHLSL(PathResolver::resolve("assets/shaders/PBR_Instanced.vert.hlsl"), "VS", "vs_5_0", flags, mainBlob) ||
+        !compileHLSL(PathResolver::resolve("assets/shaders/ShadowDepth_Instanced.vert.hlsl"), "VS", "vs_5_0", flags, shadowBlob))
+    {
+        LOG_WARN("[Renderer] Instancing shaders unavailable: falling back to per-item draw");
+        return false;
+    }
+    if (FAILED(m_device->CreateVertexShader(mainBlob->GetBufferPointer(), mainBlob->GetBufferSize(), nullptr, &m_instancedVS)) ||
+        FAILED(m_device->CreateVertexShader(shadowBlob->GetBufferPointer(), shadowBlob->GetBufferSize(), nullptr, &m_shadowInstancedVS)))
+        return false;
+
+    const DXGI_FORMAT f4 = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    const D3D11_INPUT_CLASSIFICATION pi = D3D11_INPUT_PER_INSTANCE_DATA;
+    D3D11_INPUT_ELEMENT_DESC mainLayout[] = {
+        {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,position),D3D11_INPUT_PER_VERTEX_DATA,0},
+        {"COLOR",0,f4,0,offsetof(Vertex,color),D3D11_INPUT_PER_VERTEX_DATA,0},
+        {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(Vertex,uv),D3D11_INPUT_PER_VERTEX_DATA,0},
+        {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,normal),D3D11_INPUT_PER_VERTEX_DATA,0},
+        {"TANGENT",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,tangent),D3D11_INPUT_PER_VERTEX_DATA,0},
+        {"BINORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,bitangent),D3D11_INPUT_PER_VERTEX_DATA,0},
+        {"INSTANCEWORLD",0,f4,1,0,pi,1}, {"INSTANCEWORLD",1,f4,1,16,pi,1},
+        {"INSTANCEWORLD",2,f4,1,32,pi,1}, {"INSTANCEWORLD",3,f4,1,48,pi,1},
+        {"INSTANCENORMAL",0,f4,1,64,pi,1}, {"INSTANCENORMAL",1,f4,1,80,pi,1},
+        {"INSTANCENORMAL",2,f4,1,96,pi,1}, {"INSTANCENORMAL",3,f4,1,112,pi,1},
+    };
+    if (FAILED(m_device->CreateInputLayout(mainLayout, ARRAYSIZE(mainLayout),
+        mainBlob->GetBufferPointer(), mainBlob->GetBufferSize(), &m_instancedInputLayout)))
+        return false;
+
+    D3D11_INPUT_ELEMENT_DESC shadowLayout[] = {
+        {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,position),D3D11_INPUT_PER_VERTEX_DATA,0},
+        {"INSTANCEWORLD",0,f4,1,0,pi,1}, {"INSTANCEWORLD",1,f4,1,16,pi,1},
+        {"INSTANCEWORLD",2,f4,1,32,pi,1}, {"INSTANCEWORLD",3,f4,1,48,pi,1},
+    };
+    if (FAILED(m_device->CreateInputLayout(shadowLayout, ARRAYSIZE(shadowLayout),
+        shadowBlob->GetBufferPointer(), shadowBlob->GetBufferSize(), &m_shadowInstancedInputLayout)))
+        return false;
+
+    D3D11_BUFFER_DESC ibd = {};
+    ibd.ByteWidth = kInstanceCapacity * sizeof(InstanceData);
+    ibd.Usage = D3D11_USAGE_DYNAMIC;
+    ibd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    ibd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(m_device->CreateBuffer(&ibd, nullptr, &m_instanceVB))) return false;
+
+    D3D11_BUFFER_DESC cbd = {};
+    cbd.ByteWidth = sizeof(glm::mat4);
+    cbd.Usage = D3D11_USAGE_DYNAMIC;
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(m_device->CreateBuffer(&cbd, nullptr, &m_instanceVPCB))) return false;
+
+    m_instanceCursor = kInstanceCapacity;
+    m_instanceVPValid = false;
+    LOG_INFO("[Renderer] Instanacing enabled(capacity {} instances)", kInstanceCapacity);
+    return true;
+}
+
+void DX11Renderer::drawInstancedBatchPBR(const RenderItem* items, uint32_t count)
+{
+    MaterialAsset* material = items->material;
+    if (m_boundVS != m_instancedVS.Get()) 
+    {
+        m_context->VSSetShader(m_instancedVS.Get(), nullptr, 0); 
+        m_boundVS = m_instancedVS.Get(); 
+    }
+    if (m_boundPS != m_pixelShader.Get()) 
+    { 
+        m_context->PSSetShader(m_pixelShader.Get(), nullptr, 0); 
+        m_boundPS = m_pixelShader.Get(); 
+    }
+    if (m_boundLayout != m_instancedInputLayout.Get()) 
+    {
+        m_context->IASetInputLayout(m_instancedInputLayout.Get()); 
+        m_boundLayout = m_instancedInputLayout.Get(); 
+    }
+
+    MaterialCB mat;
+    fillMaterialCB(mat, material);
+    uploadMaterialCB(mat);
+    bindMaterialTextures(m_context.Get(), mat, material);
+    uploadInstanceVP(m_projection * m_view);
+
+    auto* vb = items->mesh->vertexBuffer.Get();
+    auto* ib = items->mesh->indexBuffer.Get();
+    if (m_boundIB != ib) 
+    {
+        m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0); 
+        m_boundIB = ib;
+    }
+
+    for (uint32_t done = 0; done < count;)
+    {
+        const uint32_t n = (std::min)(count - done, kInstanceCapacity);
+        uint32_t first = 0;
+        if (!uploadInstances(items + done, n, true, first)) return;
+
+        ID3D11Buffer* vbs[2] = { vb,m_instanceVB.Get() };
+        UINT strides[2] = { sizeof(Vertex),sizeof(InstanceData) };
+        UINT offsets[2] = { 0,first * static_cast<UINT>(sizeof(InstanceData)) };
+        m_context->IASetVertexBuffers(0, 2, vbs, strides, offsets);
+        m_boundVB = vb;
+
+        for (const auto& sub : items->mesh->subMeshes)
+            m_context->DrawIndexedInstanced(sub.indexCount, n, sub.indexOffset, 0, 0);
+        done += n;
+    }
+}
+
+void DX11Renderer::drawInstancedBatchShadow(const RenderItem* items, uint32_t count)
+{
+    m_context->IASetInputLayout(m_shadowInstancedInputLayout.Get());
+    m_context->VSSetShader(m_shadowInstancedVS.Get(),nullptr,0);
+    uploadInstanceVP(m_lightVP);
+
+    auto* vb = items->mesh->vertexBuffer.Get();
+    auto* ib = items->mesh->indexBuffer.Get();
+    if (m_boundIB != ib)
+    {
+        m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
+        m_boundIB = ib;
+    }
+
+    for (uint32_t done = 0; done < count;)
+    {
+        const uint32_t n = (std::min)(count - done, kInstanceCapacity);
+        uint32_t first = 0;
+        if (!uploadInstances(items + done, n, false, first)) return;
+
+        ID3D11Buffer* vbs[2] = { vb,m_instanceVB.Get() };
+        UINT strides[2] = { sizeof(Vertex),sizeof(InstanceData) };
+        UINT offsets[2] = { 0,first * static_cast<UINT>(sizeof(InstanceData)) };
+        m_context->IASetVertexBuffers(0, 2, vbs, strides, offsets);
+        m_boundVB = vb;
+
+        for (const auto& sub : items->mesh->subMeshes)
+            m_context->DrawIndexedInstanced(sub.indexCount, n, sub.indexOffset, 0, 0);
+        done += n;
+    }
+}
+
+
+
+bool DX11Renderer::uploadInstances(const RenderItem* items, uint32_t count, bool withNormal, uint32_t& outFirstInstance)
+{
+    D3D11_MAP mapType = D3D11_MAP_WRITE_NO_OVERWRITE;
+    if (m_instanceCursor + count > kInstanceCapacity)
+    {
+        m_instanceCursor = 0;
+        mapType = D3D11_MAP_WRITE_DISCARD;
+    }
+
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    if (FAILED(m_context->Map(m_instanceVB.Get(), 0, mapType, 0, &mapped)))
+        return false;
+
+    auto* dst = static_cast<InstanceData*>(mapped.pData) + m_instanceCursor;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const glm::mat4& w = *items[i].world;
+        dst[i].world = w;
+        if (withNormal) dst[i].normal = glm::transpose(glm::inverse(w));
+    }
+    m_context->Unmap(m_instanceVB.Get(), 0);
+
+    outFirstInstance = m_instanceCursor;
+    m_instanceCursor += count;
+    return true;
+}
+
+void DX11Renderer::uploadInstanceVP(const glm::mat4& vp)
+{
+    if (!m_instanceVPValid || std::memcmp(&m_lastInstanceVP, &vp, sizeof(glm::mat4)) != 0)
+    {
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        if (SUCCEEDED(m_context->Map(m_instanceVPCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+        {
+            const glm::mat4& t = glm::transpose(vp);
+            std::memcpy(mapped.pData, &t, sizeof(glm::mat4));
+            m_context->Unmap(m_instanceVPCB.Get(), 0);
+            m_lastInstanceVP = vp;
+            m_instanceVPValid = true;
+        }
+    }
+    m_context->VSSetConstantBuffers(5, 1, m_instanceVPCB.GetAddressOf());
+}
+
+//======================================---
+
 void FaluEngine::DX11Renderer::uploadMaterialCB(const MaterialCB& mat)
 {
     // マテリアルが定数バッファが無効だったり内容が一致していたら早期リターン
@@ -2004,34 +2208,50 @@ void DX11Renderer::drawRenderQueue(const RenderQueue& queue)
             curPass = p;
         };
 
-    for (const RenderItem& it : queue)
+    auto drawItem = [&](const RenderItem& it)
+        {
+            auto* vb = it.mesh->vertexBuffer.Get();
+            auto* ib = it.mesh->indexBuffer.Get();
+
+            if (m_boundVB != vb)
+            {
+                UINT stride = it.skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
+                m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+                m_boundVB = vb;
+            }
+            if (m_boundIB != ib)
+            {
+                m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
+                m_boundIB = ib;
+            }
+
+            if (it.skinned) updateSkinningMatrices(it.bones, it.boneCount);
+
+            for (const auto& sub : it.mesh->subMeshes)
+            {
+                if (it.skinned)
+                    drawSkinnedSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world, it.material);
+                else
+                    drawSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world,it.material);
+            }
+        };
+
+    const RenderItem* it = queue.begin();
+    const RenderItem* const end = queue.end();
+    while (it != end)
     {
-        if (it.pass != curPass) setPassState(it.pass);
+        if (it->pass != curPass) setPassState(it->pass);
 
-        auto* vb = it.mesh->vertexBuffer.Get();
-        auto* ib = it.mesh->indexBuffer.Get();
+        const uint32_t n = static_cast<uint32_t>(
+            RenderQueue::batchLength(it, end, RenderQueue::SortMode::Main));
+        const bool customShader = it->material && it->material->cachedShader && it->material->cachedShader->valid;
 
-        if (m_boundVB != vb)
-        {
-            UINT stride = it.skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
-            m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
-            m_boundVB = vb;
-        }
-        if (m_boundIB != ib)
-        {
-            m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
-            m_boundIB = ib;
-        }
+        if (m_instancingAvailable && n >= kMinInstanceBatch && !customShader)
+            drawInstancedBatchPBR(it, n);
+        else
+            for (uint32_t k = 0; k < n; ++k) drawItem(it[k]);
 
-        if (it.skinned) updateSkinningMatrices(it.bones, it.boneCount);
-
-        for (const auto& sub : it.mesh->subMeshes)
-        {
-            if (it.skinned)
-                drawSkinnedSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world, it.material);
-            else
-                drawSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world, it.material);
-        }
+        it += n;
     }
 
     // 半透明ステートを残さないようにする
@@ -2040,35 +2260,51 @@ void DX11Renderer::drawRenderQueue(const RenderQueue& queue)
 
 void DX11Renderer::drawShadowQueue(const RenderQueue& queue)
 {
-    int lastSkinned = -1;
-    for (const RenderItem& it : queue)
+    int lastStage = -1;
+    const RenderItem* it = queue.begin();
+    const RenderItem* const end = queue.end();
+    while (it != end)
     {
-        const int skinned = it.skinned ? 1 : 0;
-        if (skinned != lastSkinned)
+        const uint32_t n = static_cast<uint32_t>(
+            RenderQueue::batchLength(it, end, RenderQueue::SortMode::DepthOnly));
+        if (m_instancingAvailable && n >= kMinInstanceBatch)
         {
-            bindShadowVertexStage(it.skinned);
-            lastSkinned = skinned;
+            drawInstancedBatchShadow(it, n);
+            lastStage = 2;
+            it += n;
+            continue;
         }
-        if (it.skinned) updateSkinningMatrices(it.bones, it.boneCount);
 
-        auto* vb = it.mesh->vertexBuffer.Get();
-        auto* ib = it.mesh->indexBuffer.Get();
-        if (m_boundVB != vb)
+        for (uint32_t k = 0; k < n; ++k)
         {
-            UINT stride = it.skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
-            m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
-            m_boundVB = vb;
+            const RenderItem& item = it[k];
+            const int stage = item.skinned ? 1 : 0;
+            if (stage != lastStage)
+            {
+                bindShadowVertexStage(item.skinned);
+                lastStage = stage;
+            }
+            if (item.skinned) updateSkinningMatrices(item.bones, item.boneCount);
+
+            auto* vb = item.mesh->vertexBuffer.Get();
+            auto* ib = item.mesh->indexBuffer.Get();
+            if (m_boundVB != vb)
+            {
+                UINT stride = item.skinned ? sizeof(SkinnedVertex) : sizeof(Vertex), offset = 0;
+                m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+                m_boundVB = vb;
+            }
+            if (m_boundIB != ib)
+            {
+                m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
+                m_boundIB = ib;
+            }
+            for (const auto& sub : item.mesh->subMeshes)
+                drawShadowMesh(sub.indexOffset, sub.indexCount, *item.world);
         }
-        if (m_boundIB != ib)
-        {
-            m_context->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
-            m_boundIB = ib;
-        }
-        for (const auto& sub : it.mesh->subMeshes)
-            drawShadowMesh(sub.indexOffset, sub.indexCount, *it.world);
+        it += n;
     }
 }
-
 //======== UI ============
 
 void DX11Renderer::drawUIQuad(const glm::vec2& position, const glm::vec2& size, float rotation, 

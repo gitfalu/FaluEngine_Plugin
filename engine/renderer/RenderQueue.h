@@ -68,6 +68,19 @@ namespace FaluEngine
 				std::sort(m_items, m_items + m_count, lessMain);
 		}
 
+		[[nodiscard]] static std::size_t batchLength(const RenderItem* first, const RenderItem* last, SortMode mode) noexcept
+		{
+			if (first->skinned) return 1;
+			if (mode == SortMode::Main && first->pass == RenderPassType::Transparent) return 1;
+			const RenderItem* p = first + 1;
+			for (; p < last; ++p)
+			{
+				if (p->skinned || p->mesh != first->mesh) break;
+				if (mode == SortMode::Main && (p->material != first->material || p->pass != first->pass)) break;
+			}
+			return static_cast<std::size_t>(p - first);
+		}
+
 		[[nodiscard]] const RenderItem* begin() const noexcept { return m_items; }
 		[[nodiscard]] const RenderItem* end() const noexcept { return m_items + m_count; }
 		[[nodiscard]] std::size_t size() const noexcept { return m_count; }
