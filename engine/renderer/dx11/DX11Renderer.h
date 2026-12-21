@@ -542,9 +542,12 @@ private:
     ComPtr<ID3D11InputLayout> m_shadowInstancedInputLayout;
     ComPtr<ID3D11Buffer> m_instanceVB;
     ComPtr<ID3D11Buffer> m_instanceVPCB;
+    ComPtr<ID3D11SamplerState> m_shadowSampler;
     uint32_t m_instanceCursor = kInstanceCapacity;
     glm::mat4 m_lastInstanceVP = glm::mat4(1.0f);
     bool m_instanceVPValid = false;
+    bool m_instanceMain = true;
+    bool m_instanceShadow = true;
 
     // UI
     ComPtr<ID3D11VertexShader> m_uiVertexShader;

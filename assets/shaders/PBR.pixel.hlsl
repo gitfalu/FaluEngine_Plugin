@@ -2,6 +2,7 @@
 #define LIGHT_DIRECTIONAL 0
 #define LIGHT_POINT 1
 #define LIGHT_SPOT 2
+#define DEBUG_LIGHT_VIEW 0
 #define PI 3.14159265359f
 
 struct LightData
@@ -236,6 +237,7 @@ float4 PS(PSInput pin) : SV_TARGET
     float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo.rgb, metal);
     
     float3 Lo = float3(0, 0, 0);
+    float dbgDir = 0.0f, dbgDot = 0.0f, dbgShadow = -1.0f;
     
     for (int i = 0; i < lightCount;++i)
     {
@@ -248,6 +250,8 @@ float4 PS(PSInput pin) : SV_TARGET
         if(light.type == LIGHT_DIRECTIONAL)
         {
             L = normalize(-light.direction.xyz);
+            dbgDir = 1.0f;
+            dbgDir = dot(N, L);
         }
         else if(light.type == LIGHT_POINT)
         {
@@ -296,9 +300,27 @@ float4 PS(PSInput pin) : SV_TARGET
         float shadow = (light.type == LIGHT_DIRECTIONAL)
                 ? calcShadow(pin.worldPos, N, NdotL)
                 : 1.0f;
+        if (light.type == LIGHT_DIRECTIONAL) dbgShadow = shadow;
         
         Lo += (kD * albedo.rgb / PI + specular) * radiance * NdotL * shadow;
     }
+    
+#if DEBUG_LIGHT_VIEW == 1
+    return float4(lightCount / 4.0f,dbgDir,(float)useShadow,1.0f);
+#elif DEBUG_LIGHT_VIEW == 2
+    return float4(saturate(-dbgDot), saturate(dbgDot), 0.0f, 1.0f);
+#elif DEBUG_LIGHT_VIEW == 4
+    {
+        float4 dbgLS = mul(float4(pin.worldPos, 1.0f), lightSpaceMatrix);
+        float3 dbgPC = dbgLS.xyz / dbgLS.w;
+        float2 dbgUV = dbgPC.xy * float2(0.5f, -0.5f) + 0.5f;
+        float dbgStored = gShadowMap.SampleLevel(gSampler, dbgUV, 0).r;
+        float inside = (dbgUV.x >= 0.0f && dbgUV.x <= 1.0f && dbgUV.y >= 0.0f && dbgUV.y <= 1.0f) ? 1.0f : 0.0f;
+        return float4(dbgStored, dbgPC.z, inside, 1.0f);
+    }
+#elif DEBUG_LIGHT_VIEW == 3
+    return dbgShadow < 0.0f ? float4(0, 0, 1, 1) : float4(dbgShadow, dbgShadow, dbgShadow, 1.0f);
+#endif
     
     //=== IBL ====
     float3 F_roughness = fresnelSchlickRoughness(max(dot(N, V), 0.0f), F0, rough);

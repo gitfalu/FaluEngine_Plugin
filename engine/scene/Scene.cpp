@@ -266,6 +266,18 @@ void Scene::onUpdate(float deltaTime) {
     FALU_PROFILE_END(profNative);
 }
 
+static glm::vec3 lightForwardOf(entt::registry& reg, entt::entity e, const TransformComponent& t)
+{
+    if (reg.all_of<RelationshipComponent>(e))
+        return glm::normalize(glm::vec3(t.worldMatrix * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)));
+    return glm::normalize(t.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+}
+
+static glm::vec3 lightPositionOf(entt::registry& reg, entt::entity e, const TransformComponent& t)
+{
+    return reg.all_of<RelationshipComponent>(e) ? glm::vec3(t.worldMatrix[3]) : t.position;
+}
+
 static void computeWorldMatrix(entt::registry& registry, entt::entity entity,
     const glm::mat4& parentWorld)
 {
@@ -448,6 +460,7 @@ void Scene::renderShadowPass(DX11Renderer* renderer,
     const glm::mat4& camView,const glm::mat4& camProj)
 {
     FALU_RENDER_SCOPE(renderer, "Shadow");
+    bool shadowFound = false;
     auto lightView = m_registry.view<LightComponent, TransformComponent>();
     for (auto entity : lightView)
     {
@@ -456,8 +469,7 @@ void Scene::renderShadowPass(DX11Renderer* renderer,
         if (!lc.enable || lc.type != LightType::Directional) continue;
         if (!lc.castShadow) continue;
 
-        glm::vec3 lightDir = glm::normalize(
-            lt.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::vec3 lightDir = lightForwardOf(m_registry, entity, lt);
         
         const uint32_t mapSize = renderer->getDirShadowMap()
             ? renderer->getDirShadowMap()->getSize() : 2048u;
@@ -514,7 +526,15 @@ void Scene::renderShadowPass(DX11Renderer* renderer,
         shadowSettings.shadowNormalBias = lc.shadowNormalBias;
         renderer->updateShadowSettings(shadowSettings);
 
+        shadowFound = true;
         break;
+    }
+
+    if (!shadowFound)
+    {
+        ShadowSettingsCB off;
+        off.useShadow = 0;
+        renderer->updateShadowSettings(off);
     }
 }
 
@@ -583,14 +603,15 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
         if (!lc.enable)continue;
 
         LightData& ld = lightCB.lights[lightCB.lightCount++];
-        ld.position = { lt.position.x,lt.position.y,lt.position.z ,1.0f };
+        const glm::vec3 wpos = lightPositionOf(m_registry, entity, lt);
+        ld.position = { wpos.x,wpos.y,wpos.z ,1.0f };
         ld.color = { lc.color.r,lc.color.g ,lc.color.b,lc.intensity };
         ld.type = static_cast<int>(lc.type);
         ld.range = lc.range;
         ld.spotInner = glm::radians(lc.spotInner);
         ld.spotOuter = glm::radians(lc.spotOuter);
 
-        glm::vec3 forward = glm::normalize(lt.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::vec3 forward = lightForwardOf(m_registry, entity, lt);
         ld.direction = { forward.x,forward.y,forward.z,0.0f };
     }
 
