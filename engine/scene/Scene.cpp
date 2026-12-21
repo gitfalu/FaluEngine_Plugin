@@ -407,7 +407,7 @@ namespace
         {
             glm::vec4 n = invProj * glm::vec4(xy[i], 0.0f, 1.0f);
             glm::vec4 f = invProj * glm::vec4(xy[i], 1.0f, 1.0f);
-            nearC[i] = glm::vec3(n) / f.w;
+            nearC[i] = glm::vec3(n) / n.w;
             farC[i] = glm::vec3(f) / f.w;
         }
 
@@ -415,7 +415,7 @@ namespace
         const float zNear = nearC[0].z;
         const float zFar = farC[0].z;
         const float zCut = (glm::min)(zFar, (glm::max)(zNear + 0.01f, shadowDistance));
-        const float t = (zCut - zNear) / (zFar - zNear);
+        const float t = (zFar > zNear) ? (zCut - zNear) / (zFar - zNear) : 0.0f;
 
         glm::vec3 corners[8];
         glm::vec3 center(0.0f);
