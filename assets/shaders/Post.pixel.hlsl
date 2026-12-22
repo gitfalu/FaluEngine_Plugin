@@ -108,7 +108,7 @@ float4 PSComposite(PSInput pin) : SV_Target
 {
     float3 c = (fxaaEnabled != 0) ? fxaa(pin.uv) : sampleSrc(pin.uv);
     
-    if(bloomEnabledÅ@!= 0)
+    if(bloomEnabled != 0)
         c += gBloom.SampleLevel(gLinear, pin.uv, 0).rgb * bloomIntensity;
     
     c *= exposure;

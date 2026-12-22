@@ -20,7 +20,7 @@ namespace FaluEngine
 			ComPtr<ID3DBlob>& out) -> bool
 			{
 				const auto path = PathResolver::resolve(file);
-				if (std::filesystem::exists(path))
+				if (!std::filesystem::exists(path))
 				{
 					LOG_ERROR("PostProcess shader not found; {}", path.string());
 					return false;
