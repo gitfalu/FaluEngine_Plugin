@@ -20,6 +20,7 @@
 #include "ShadowMap.h"
 #include "GPUProfiler.h"
 #include "PostProcessPass.h"
+#include "../RenderGraph.h"
 #include "EnvironmentMap.h"
 #include "asset/loaders/ShaderLoader.h"
 #include "asset/loaders/MaterialLoader.h"
@@ -344,6 +345,9 @@ public:
         const glm::mat4& transform, struct MaterialAsset* material);
 
     void restoreMainRenderTarget();
+    /// @brief 描画パスのグラフを描画ごとに組みなおす
+    /// @return 
+    [[nodiscard]] RenderGraph& renderGraph() noexcept { return m_renderGraph; }
 
     //==== RenderQueue =======
     /// @brief フレームアロケーターを取得する
@@ -473,6 +477,7 @@ private:
     ComPtr<ID3D11DepthStencilState> m_transparentDepthState;
     ComPtr<ID3D11BlendState> m_alphaBlendState;
     FrameAllocator m_frameAllocator;
+    RenderGraph m_renderGraph;
 
     // EnvironmentMap
     std::unique_ptr<EnvironmentMap> m_environmentMap;

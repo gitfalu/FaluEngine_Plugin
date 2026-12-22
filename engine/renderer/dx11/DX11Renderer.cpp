@@ -1332,7 +1332,7 @@ void DX11Renderer::restoreMainRenderTarget()
 void DX11Renderer::applyPostProcess(const PostProcessParams& params)
 {
     if (m_postProcessFailed) return;
-    if (m_postProcess)
+    if (!m_postProcess)
     {
         m_postProcess = std::make_unique<PostProcessPass>();
         if (!m_postProcess->init(m_device.Get()))
@@ -1342,6 +1342,16 @@ void DX11Renderer::applyPostProcess(const PostProcessParams& params)
             return;
         }
     }
+
+    m_postProcess->apply(m_device.Get(), m_context.Get(), params);
+
+    m_context->IASetInputLayout(m_inputLayout.Get());
+    m_context->RSSetState(m_rasterizerState.Get());
+    m_context->OMSetDepthStencilState(m_depthStencilState.Get(), 0);
+    m_context->PSSetSamplers(0, 1, m_samplerState.GetAddressOf());
+    invalidateBindingCache();
+    m_transformCBValid = false;
+    m_materialCBValid = false;
 }
 
 void DX11Renderer::drawGrid()

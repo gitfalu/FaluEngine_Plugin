@@ -310,17 +310,54 @@ void Scene::onRender(bool useOwnCamera) {
         FALU_PROFILE_SCOPE("Render.Lights");
         collectLights(renderer, useOwnCamera);
     }
+    
+    //-UI入力の更新をグラフと切り離す
+    if (useOwnCamera) updateUIInteraction();
+
     //-各種描画処理
-    renderMeshes(renderer,false);
-    renderSky(renderer);
-    renderer->restoreMainRenderTarget();
-    renderMeshes(renderer, true);
-    renderPostProcess(renderer);
+    RenderGraph& graph = renderer->renderGraph();
+    graph.reset();
+
+    const RGHandle shadowMap = graph.importResource("ShadowMap", false);
+    const RGHandle sceneColor = graph.importResource("SceneColor", false);
+    const RGHandle sceneDepth = graph.importResource("SceneDepth", false);
+    graph.markOutput(sceneColor);
+
+    graph.addPass("Shadow", [this, renderer] {
+        renderShadowPass(renderer, renderer->getView(), renderer->getProjection());
+        }).write(shadowMap);
+
+    graph.addPass("Opaque", [this, renderer] { renderMeshes(renderer, false); })
+        .read(shadowMap)
+        .write(sceneColor).write(sceneDepth);
+
+    graph.addPass("Sky", [this, renderer] {
+        renderSky(renderer);
+        renderer->restoreMainRenderTarget();
+        })
+        .read(sceneDepth)
+        .write(sceneColor);
+
+    graph.addPass("Transparent", [this, renderer] {renderMeshes(renderer, true); })
+        .read(shadowMap).read(sceneDepth)
+        .write(sceneColor);
+
+    graph.addPass("PostProcess", [this, renderer] { renderPostProcess(renderer); })
+        .read(sceneColor)
+        .write(sceneColor);
+
     if (useOwnCamera)
     {
-        updateUIInteraction();
-        renderUI(renderer);
+        graph.addPass("UI", [this, renderer] {renderUI(renderer); })
+            .write(sceneColor);
     }
+
+    if (!graph.compile())
+    {
+        LOG_ERROR("RenderGraph: {}", graph.error());
+        return;
+    }
+    graph.execute();
 }
 
 Entity Scene::findEntityByName(const std::string& name)
@@ -579,8 +616,6 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
                     cam.camera.getNearClip(), cam.camera.getFarClip());
             }
 
-            renderShadowPass(renderer, cam.camera.getView(), cam.camera.getProjection());
-           
             renderer->setViewProjection(cam.camera.getView(), cam.camera.getProjection());
             lightCB.cameraPos = cam.camera.getPosition();
             break;
@@ -588,8 +623,6 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
     }
     else
     {
-        renderShadowPass(renderer,renderer->getView(),renderer->getProjection());
-
         glm::mat4 invView = glm::inverse(renderer->getView());
         lightCB.cameraPos = glm::vec3(invView[3]);
     }
