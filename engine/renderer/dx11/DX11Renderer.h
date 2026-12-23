@@ -119,7 +119,7 @@ struct FALU_GRAPHICS_API ShadowSettingsCB
     float pcfRadius = 1.5f;     //-ソフトシャドウの半径
     float shadowMapSize = 2048.0f;
     float shadowNormalBias = 1.0f;
-    int cascadeCount = -1;
+    int cascadeCount = 1;
     float _pad = 0.0f;
     glm::vec4 cascadeTexelWorld = glm::vec4(0.02f);
     glm::vec4 cascadeDepthRange = glm::vec4(100.0f);

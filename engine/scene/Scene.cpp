@@ -453,7 +453,7 @@ namespace
         const float zFar = farC[0].z;
         const float range = (std::max)(zFar - zNear, 0.0001f);
         const float t0 = glm::clamp((sliceNear - zNear) / range, 0.0f, 1.0f);
-        const float t1 = glm::clamp((sliceFar - zFar) / range, 0.0f, 1.0f);
+        const float t1 = glm::clamp((sliceFar - zNear) / range, 0.0f, 1.0f);
 
         glm::vec3 corners[8];
         glm::vec3 center(0.0f);
@@ -578,7 +578,7 @@ void Scene::renderShadowPass(DX11Renderer* renderer,
                 const DirShadowFit fit = fitDirectionShadow(
                     camView, camProj, lightDir, splits[i], splits[i + 1], mapSize);
 
-                renderer->beginShadowPass(static_cast<uint32_t>(i), fit.view, mapSize);
+                renderer->beginShadowPass(static_cast<uint32_t>(i), fit.view, fit.proj);
                 renderer->drawShadowQueue(queue);
                 renderer->endShadowPass();
 

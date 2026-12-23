@@ -168,7 +168,7 @@ float sampleCascade(int cascade, float3 worldPos, float3 N, float NdotL, out flo
             float weightSum = 0.0f;
             
             [unroll]
-            for (int x = -1; x <= -1; ++x)
+            for (int x = -1; x <= 1; ++x)
             {
                 [unroll]
                 for (int y = -1; y <= 1; ++y)

@@ -32,7 +32,7 @@ namespace FaluEngine
 
 		for(uint32_t i = 0;i < kMaxCascades;++i)
 		{
-			dsvDesc.Texture2DArray.FirstArraySlice = 1;
+			dsvDesc.Texture2DArray.FirstArraySlice = i;
 			hr = device->CreateDepthStencilView(m_texture.Get(), &dsvDesc, &m_dsv[i]);
 			if (FAILED(hr))
 			{
