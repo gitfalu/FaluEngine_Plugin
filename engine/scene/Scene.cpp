@@ -433,7 +433,7 @@ namespace
 
     DirShadowFit fitDirectionShadow(
         const glm::mat4& camView, const glm::mat4& camProj,
-        const glm::vec3& lightDir, float shadowDistance, uint32_t mapSize)
+        const glm::vec3& lightDir, float sliceNear,float sliceFar, uint32_t mapSize)
     {
         // NDCの8頂点をビュー空間へ戻す
         const glm::mat4 invProj = glm::inverse(camProj);
@@ -451,16 +451,18 @@ namespace
         // 
         const float zNear = nearC[0].z;
         const float zFar = farC[0].z;
-        const float zCut = (glm::min)(zFar, (glm::max)(zNear + 0.01f, shadowDistance));
-        const float t = (zFar > zNear) ? (zCut - zNear) / (zFar - zNear) : 0.0f;
+        const float range = (std::max)(zFar - zNear, 0.0001f);
+        const float t0 = glm::clamp((sliceNear - zNear) / range, 0.0f, 1.0f);
+        const float t1 = glm::clamp((sliceFar - zFar) / range, 0.0f, 1.0f);
 
         glm::vec3 corners[8];
         glm::vec3 center(0.0f);
         for (int i = 0; i < 4; ++i)
         {
-            corners[i] = glm::vec3(invView * glm::vec4(nearC[i], 1.0f));
+            corners[i] = glm::vec3(invView * glm::vec4(
+                glm::mix(nearC[i],farC[i],t0),1.0f));
             corners[i + 4] = glm::vec3(invView * glm::vec4(
-                glm::mix(nearC[i], farC[i], t), 1.0f));
+                glm::mix(nearC[i], farC[i], t1), 1.0f));
         }
         for (const auto& c : corners) center += c;
         center /= 8.0f;
@@ -491,6 +493,29 @@ namespace
         fit.depthRange = farZ - nearZ;
         return fit;
     }
+
+    void computeCascadeSplits(const glm::mat4& camProj, float shadowDistance,
+        int count, float (&splits)[ShadowMap::kMaxCascades + 1])
+    {
+        const glm::mat4 invProj = glm::inverse(camProj);
+        const glm::vec4 n = invProj * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        const glm::vec4 f = invProj * glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
+        const float zNear = n.z / n.w;
+        const float zFar = (std::min)(f.z / f.w, (std::max)(zNear + 0.01f, shadowDistance));
+
+        const float logNear = (std::min)((std::max)(zNear, 1.0f), zFar);
+        constexpr float kLogWeight = 0.75f;
+
+        splits[0] = zNear;
+        for (int i = 1; i <= count; ++i)
+        {
+            const float p = static_cast<float>(i) / static_cast<float>(count);
+            const float uniform = glm::mix(zNear, zFar, p);
+            const float logarithmic = logNear * std::pow(zFar / logNear, p);
+            splits[i] = glm::mix(uniform, logarithmic, kLogWeight);
+        }
+
+    }
 }
 
 void Scene::renderShadowPass(DX11Renderer* renderer,
@@ -510,13 +535,13 @@ void Scene::renderShadowPass(DX11Renderer* renderer,
         
         const uint32_t mapSize = renderer->getDirShadowMap()
             ? renderer->getDirShadowMap()->getSize() : 2048u;
-        const DirShadowFit fit = fitDirectionShadow(
-            camView, camProj, lightDir, lc.shadowDistance, mapSize);
+        const int cascadeCount = glm::clamp(lc.shadowCascades, 1,
+            static_cast<int>(ShadowMap::kMaxCascades));
+        float splits[ShadowMap::kMaxCascades + 1] = {};
+        computeCascadeSplits(camProj, lc.shadowDistance, cascadeCount, splits);
 
-        glm::mat4 lView = fit.view;
-        glm::mat4 lProj = fit.proj;
-
-        renderer->beginShadowPass(lView, lProj);
+        ShadowSettingsCB shadowSettings;
+        shadowSettings.cascadeCount = cascadeCount;
 
         {
             auto allocScope = renderer->frameAllocator().scope();
@@ -547,19 +572,27 @@ void Scene::renderShadowPass(DX11Renderer* renderer,
                 queue.push(item);
             }
             queue.sort(RenderQueue::SortMode::DepthOnly);
-            renderer->drawShadowQueue(queue);
-        }
-        renderer->endShadowPass();
+            
+            for (int i = 0; i < cascadeCount; ++i)
+            {
+                const DirShadowFit fit = fitDirectionShadow(
+                    camView, camProj, lightDir, splits[i], splits[i + 1], mapSize);
 
-        ShadowSettingsCB shadowSettings;
-        shadowSettings.lightSpaceMatrix = glm::transpose(lProj * lView);
+                renderer->beginShadowPass(static_cast<uint32_t>(i), fit.view, mapSize);
+                renderer->drawShadowQueue(queue);
+                renderer->endShadowPass();
+
+                shadowSettings.lightSpaceMatrix[i] = glm::transpose(fit.proj * fit.view);
+                shadowSettings.cascadeTexelWorld[i] = fit.texelWorld;
+                shadowSettings.cascadeDepthRange[i] = fit.depthRange;
+            }
+        }
+
         shadowSettings.useShadow = 1;
         shadowSettings.useSoftShadow = lc.softShadow ? 1 : 0;
         shadowSettings.shadowBias = lc.shadowBias;
         shadowSettings.pcfRadius = lc.pcfRadius;
         shadowSettings.shadowMapSize = static_cast<float>(mapSize);
-        shadowSettings.shadowTexelWorld = fit.texelWorld;
-        shadowSettings.shadowDepthRange = fit.depthRange;
         shadowSettings.shadowNormalBias = lc.shadowNormalBias;
         renderer->updateShadowSettings(shadowSettings);
 

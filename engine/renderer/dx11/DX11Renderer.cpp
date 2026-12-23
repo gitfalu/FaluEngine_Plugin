@@ -1681,15 +1681,6 @@ bool DX11Renderer::createInstancingResources()
     m_instanceCursor = kInstanceCapacity;
     m_instanceVPValid = false;
 
-    char mode[16] = {};
-    const DWORD len = GetEnvironmentVariableA("FALU_INSTANCING", mode, static_cast<DWORD>(sizeof(mode)));
-    if (len > 0 && len < sizeof(mode))
-    {
-        const std::string m(mode);
-        m_instanceMain = (m == "main");
-        m_instanceShadow = (m == "shadow");
-        LOG_INFO("[Renderer] FALU_INSTANCING = {} (main={},shadow={})", m, m_instanceMain, m_instanceShadow);
-    }
     LOG_INFO("[Renderer] Instanacing enabled(capacity {} instances)", kInstanceCapacity);
     return true;
 }
@@ -2074,14 +2065,12 @@ void DX11Renderer::bindShadowVertexStage(bool skinned)
     }
 }
 
-void DX11Renderer::beginShadowPass(const glm::mat4& lightView, const glm::mat4& lightProj)
+void DX11Renderer::beginShadowPass(uint32_t cascade, const glm::mat4& lightView, const glm::mat4& lightProj)
 {
-    m_dirShadowMap->lightView = lightView;
-    m_dirShadowMap->lightProjection = lightProj;
     m_lightVP = lightProj * lightView;
     m_dirShadowMap->unbind(m_context.Get(), 5);
-    m_dirShadowMap->clear(m_context.Get());
-    m_dirShadowMap->bindForWrite(m_context.Get());
+    m_dirShadowMap->clear(m_context.Get(),cascade);
+    m_dirShadowMap->bindForWrite(m_context.Get(),cascade);
 
     m_context->RSSetState(m_shadowRasterizerState.Get());
     m_context->IASetInputLayout(m_shadowInputLayout.Get());
@@ -2274,7 +2263,7 @@ void DX11Renderer::drawRenderQueue(const RenderQueue& queue)
             RenderQueue::batchLength(it, end, RenderQueue::SortMode::Main));
         const bool customShader = it->material && it->material->cachedShader && it->material->cachedShader->valid;
 
-        if (m_instancingAvailable && m_instanceMain && n >= kMinInstanceBatch && !customShader)
+        if (m_instancingAvailable && n >= kMinInstanceBatch && !customShader)
             drawInstancedBatchPBR(it, n);
         else
             for (uint32_t k = 0; k < n; ++k) drawItem(it[k]);
@@ -2295,7 +2284,7 @@ void DX11Renderer::drawShadowQueue(const RenderQueue& queue)
     {
         const uint32_t n = static_cast<uint32_t>(
             RenderQueue::batchLength(it, end, RenderQueue::SortMode::DepthOnly));
-        if (m_instancingAvailable && m_instanceShadow && n >= kMinInstanceBatch)
+        if (m_instancingAvailable && n >= kMinInstanceBatch)
         {
             drawInstancedBatchShadow(it, n);
             lastStage = 2;

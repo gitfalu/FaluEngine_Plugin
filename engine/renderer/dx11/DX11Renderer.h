@@ -112,15 +112,17 @@ struct FALU_GRAPHICS_API ShadowCB
 /// @brief 影設定の定数バッファ
 struct FALU_GRAPHICS_API ShadowSettingsCB
 {
-    glm::mat4 lightSpaceMatrix; //-ライト行列
+    glm::mat4 lightSpaceMatrix[ShadowMap::kMaxCascades]; //-ライト行列
     int useShadow = 0;          //-影の使用フラグ
     int useSoftShadow = 0;      //-ソフトシャドウの使用フラグ
     float shadowBias = 0.005f;  //-影の強度
     float pcfRadius = 1.5f;     //-ソフトシャドウの半径
     float shadowMapSize = 2048.0f;
-    float shadowTexelWorld = 0.02f;
-    float shadowDepthRange = 100.0f;
     float shadowNormalBias = 1.0f;
+    int cascadeCount = -1;
+    float _pad = 0.0f;
+    glm::vec4 cascadeTexelWorld = glm::vec4(0.02f);
+    glm::vec4 cascadeDepthRange = glm::vec4(100.0f);
 };
 
 /// @brief シーンビュー用グリッド描画定数
@@ -314,7 +316,7 @@ public:
     }
 
     void bindShadowVertexStage(bool skinned);
-    void beginShadowPass(const glm::mat4& lightView, const glm::mat4& lightProj);
+    void beginShadowPass(uint32_t cascade, const glm::mat4& lightView, const glm::mat4& lightProj);
     void endShadowPass();
 
     void drawShadowMesh(uint32_t indexOffset, uint32_t indexCount,
@@ -551,8 +553,6 @@ private:
     uint32_t m_instanceCursor = kInstanceCapacity;
     glm::mat4 m_lastInstanceVP = glm::mat4(1.0f);
     bool m_instanceVPValid = false;
-    bool m_instanceMain = true;
-    bool m_instanceShadow = true;
 
     // UI
     ComPtr<ID3D11VertexShader> m_uiVertexShader;

@@ -195,6 +195,7 @@ struct LightComponent
     float pcfRadius = 1.5f;
     float shadowNormalBias = 1.0f;
     float shadowDistance = 40.0f;
+    int shadowCascades = 4;
 };
 
 struct SkySphereComponent

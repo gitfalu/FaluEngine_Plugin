@@ -331,6 +331,7 @@ namespace FaluEngine
 				{"pcfRadius",lc.pcfRadius},
 				{"shadowNormalBias",lc.shadowNormalBias},
 				{"shadowDistance",lc.shadowDistance},
+				{"shadowCascades",lc.shadowCascades},
 			};
 		}
 
@@ -561,6 +562,7 @@ namespace FaluEngine
 			lc.pcfRadius = lj.value("pcfRadius", 1.5f);
 			lc.shadowNormalBias = lj.value("shadowNormalBias", 1.0f);
 			lc.shadowDistance = lj.value("shadowDistance", 40.0f);
+			lc.shadowCascades = lj.value("shadowCascades", 4);
 		}
 
 		// SkySphereComponent

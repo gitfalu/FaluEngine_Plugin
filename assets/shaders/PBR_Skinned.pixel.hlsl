@@ -27,15 +27,17 @@ cbuffer LightCB : register(b2)
 
 cbuffer ShadowSettingsCB : register(b3)
 {
-    matrix lightSpaceMatrix;
+    matrix lightSpaceMatrix[4];
     int useShadow;
     int useSoftShadow;
     float shadowBias;
     float pcfRadius;
     float shadowMapSize;
-    float shadowTexelWorld;
-    float shadowDepthRange;
     float shadowNormalBias;
+    int cascadeCount;
+    float _shadowPad;
+    float4 cascadeTexelWorld;
+    float4 cascadeDepthRange;
 };
 
 cbuffer MaterialCB : register(b1)
@@ -58,7 +60,7 @@ Texture2D gMetallicMap : register(t1);
 Texture2D gNormalMap : register(t2);
 Texture2D gAOMap : register(t3);
 Texture2D gEmissiveMap : register(t4);
-Texture2D gShadowMap : register(t5);
+Texture2DArray gShadowMap : register(t5);
 TextureCube gIrradianceMap : register(t6);
 TextureCube gPrefilterMap : register(t7);
 Texture2D gBRDFLut : register(t8);
@@ -130,45 +132,87 @@ float3 fresnelSchlickRoughness(float cosTheta,float3 F0,float roughness)
 }
 
 //====== Calclation Shadow ========
-float calcShadow(float3 worldPos ,float3 N,float NdotL)
+// 次のカスケードと混ぜる時の端の幅
+static const float kCascadeBlend = 0.08f;
+
+float sampleCascade(int cascade, float3 worldPos, float3 N, float NdotL, out float edge)
 {
-    if (useShadow == 0) return 1.0f;
-    
+    float texelWorld = cascadeTexelWorld[cascade];
     float sinTheta = sqrt(saturate(1.0f - NdotL * NdotL));
-    float3 offsetPos = worldPos + N * (shadowNormalBias * shadowTexelWorld * sinTheta);
     
-    float4 lightSpacePos = mul(float4(offsetPos, 1.0f), lightSpaceMatrix);
+    float3 offsetPos = worldPos + N * (shadowNormalBias * texelWorld * sinTheta);
+    
+    float4 lightSpacePos = mul(float4(offsetPos, 1.0f), lightSpaceMatrix[cascade]);
     float3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
     float2 shadowUV = projCoords.xy * float2(0.5f, -0.5f) + 0.5f;
     
-    if(shadowUV.x < 0.0f || shadowUV.x > 1.0f ||
-       shadowUV.y < 0.0f || shadowUV.y > 1.0f ||
-       projCoords.z > 1.0f)
-        return 1.0f;
-
-    float tanTheta = sinTheta / max(NdotL, 0.05f);
-    float biasWorld = shadowBias + shadowTexelWorld * min(tanTheta, 4.0f);
-    float currentDepth = projCoords.z - biasWorld / max(shadowDepthRange, 0.0001f);
+    edge = min(min(shadowUV.x, 1.0f - shadowUV.x), min(shadowUV.y, 1.0f - shadowUV.y));
+    if (projCoords.z > 1.0f)
+        edge = -1.0f;
     
-    if(useSoftShadow == 0)
-        return gShadowMap.SampleCmpLevelZero(gShadowSampler, shadowUV, currentDepth);
-    
-    // 3x3タップ(ハードウェア双線形PCF込み) をテント重みで合成
-    float texelSize = 1.0f / shadowMapSize;
-    float shadow = 0.0f;
-    float weightSum = 0.0f;
-
-    [unroll] for (int x = -1; x <= 1;++x)
+    float result = 1.0f;
+    if (edge >= 0.0f)
     {
-        [unroll] for (int y = -1; y <= 1;++y)
+        float tanTheta = sinTheta / max(NdotL, 0.05f);
+        float biasWorld = shadowBias + texelWorld * min(tanTheta, 4.0f);
+        float currentDepth = projCoords.z - biasWorld / max(cascadeDepthRange[cascade], 0.0001f);
+        
+        if (useSoftShadow == 0)
         {
-            float w = (2.0f - abs((float) x)) * (2.0f - abs((float) y));
-            float2 offset = float2(x, y) * texelSize * pcfRadius;
-            shadow += w * gShadowMap.SampleCmpLevelZero(gShadowSampler, shadowUV + offset, currentDepth);
-            weightSum += w;
+            result = gShadowMap.SampleCmpLevelZero(gShadowSampler, float3(shadowUV, cascade), currentDepth);
+        }
+        else
+        {
+            float texelSize = 1.0f / shadowMapSize;
+            float shadow = 0.0f;
+            float weightSum = 0.0f;
+            
+            [unroll]
+            for (int x = -1; x <= -1; ++x)
+            {
+                [unroll]
+                for (int y = -1; y <= 1; ++y)
+                {
+                    float w = (2.0f - abs((float) x)) * (2.0f - abs((float) y));
+                    float2 offset = float2(x, y) * texelSize * pcfRadius;
+                    shadow += w * gShadowMap.SampleCmpLevelZero(gShadowSampler, float3(shadowUV + offset, cascade), currentDepth);
+                    weightSum += w;
+                }
+            }
+            result = shadow / weightSum;
         }
     }
-    return shadow / weightSum;
+    return result;
+}
+
+float calcShadow(float3 worldPos, float3 N, float NdotL)
+{
+    float result = 1.0f;
+    bool found = (useShadow == 0);
+    
+    [loop]
+    for (int i = 0; i < cascadeCount && !found; ++i)
+    {
+        float edge;
+        float shadow = sampleCascade(i, worldPos, N, NdotL, edge);
+        
+        if (edge >= 0.0f)
+        {
+            found = true;
+            float weight = saturate(edge / kCascadeBlend);
+            if (weight < 1.0f)
+            {
+                float nextShadow = 1.0f;
+                float nextEdge = 0.0f;
+                if (i + 1 < cascadeCount)
+                    nextShadow = sampleCascade(i + 1, worldPos, N, NdotL, nextEdge);
+                if (nextEdge >= 0.0f)
+                    shadow = lerp(nextShadow, shadow, weight);
+            }
+            result = shadow;
+        }
+    }
+    return result;
 }
 
 static const float kTonemapExposure = 0.8f;
