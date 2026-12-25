@@ -97,7 +97,6 @@ namespace FaluEngine
 
 	void PostProcessPass::shutdown()
 	{
-		releaseTargets();
 		m_vs.Reset();
 		m_psPrefilter.Reset();
 		m_psDown.Reset();
@@ -111,13 +110,9 @@ namespace FaluEngine
 		m_ready = false;
 	}
 
-	void PostProcessPass::apply(ID3D11Device* device, ID3D11DeviceContext* ctx, const PostProcessParams& params)
+	void PostProcessPass::apply(ID3D11DeviceContext* ctx, const PostProcessParams& params,const Targets& targets)
 	{
-		if (!m_ready) return;
-
-		const bool colorGrade = std::fabs(params.exposure - 1.0f) > 1e-3f || std::fabs(params.contrast - 1.0f) > 1e-3f ||
-			std::fabs(params.saturation - 1.0f) > 1e-3f || params.vignetteIntensity > 1e-3f;
-		if (!params.bloom && !params.fxaa && !colorGrade) return;
+		if (!m_ready || !targets.scratch) return;
 
 		ComPtr<ID3D11RenderTargetView> rtv;
 		ComPtr<ID3D11DepthStencilView> dsv;
@@ -145,9 +140,14 @@ namespace FaluEngine
 		D3D11_VIEWPORT oldVP = {};
 		ctx->RSGetViewports(&numVP, &oldVP);
 
-		if (!ensureTargets(device, td.Width, td.Height, td.Format)) return;
-		ctx->CopyResource(m_scratch.tex.Get(), tex.Get());
+		const DX11TransientTexture& scratch = *targets.scratch;
+		if (scratch.desc.width != td.Width || scratch.desc.height != td.Height) return;
+		ctx->CopyResource(scratch.tex.Get(), tex.Get());
 
+		const auto& mips = targets.mips;
+		int32_t levels = 0;
+		while (levels < kMaxLevels && mips[levels]) ++levels;
+		
 		// 共通パイプライン状態
 		ctx->IASetInputLayout(nullptr);
 		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -168,37 +168,37 @@ namespace FaluEngine
 		cb.vignetteSmoothness = params.vignetteSmoothness;
 		cb.fxaaEnabled = params.fxaa ? 1 : 0;
 
-		const bool bloomOn = params.bloom && m_levels > 0;
+		const bool bloomOn = params.bloom && levels > 0;
 		cb.bloomEnabled = bloomOn ? 1 : 0;
 
 		if (bloomOn)
 		{
-			cb.texelX = 1.0f / static_cast<float>(m_scratch.w);
-			cb.texelY = 1.0f / static_cast<float>(m_scratch.h);
-			drawPass(ctx, m_psPrefilter.Get(), m_scratch.srv.Get(), nullptr,
-				m_mips[0].rtv.Get(), m_mips[0].w, m_mips[0].h, cb, nullptr);
+			cb.texelX = 1.0f / static_cast<float>(scratch.desc.width);
+			cb.texelY = 1.0f / static_cast<float>(scratch.desc.height);
+			drawPass(ctx, m_psPrefilter.Get(), scratch.srv.Get(), nullptr,
+				mips[0]->rtv.Get(), mips[0]->desc.width, mips[0]->desc.height, cb, nullptr);
 
-			for (uint32_t i = 1; i < m_levels; ++i)
+			for (uint32_t i = 1; i < levels; ++i)
 			{
-				cb.texelX = 1.0f / static_cast<float>(m_mips[i - 1].w);
-				cb.texelY = 1.0f / static_cast<float>(m_mips[i - 1].h);
-				drawPass(ctx, m_psDown.Get(), m_mips[i - 1].srv.Get(), nullptr,
-					m_mips[i].rtv.Get(), m_mips[i].w, m_mips[i].h, cb, nullptr);
+				cb.texelX = 1.0f / static_cast<float>(mips[i - 1]->desc.width);
+				cb.texelY = 1.0f / static_cast<float>(mips[i - 1]->desc.height);
+				drawPass(ctx, m_psDown.Get(), mips[i - 1]->srv.Get(), nullptr,
+					mips[i]->rtv.Get(), mips[i]->desc.width, mips[i]->desc.height, cb, nullptr);
 			}
 
-			for (uint32_t i = m_levels - 1; i >= 1; --i)
+			for (uint32_t i = levels - 1; i >= 1; --i)
 			{
-				cb.texelX = 1.0f / static_cast<float>(m_mips[i].w);
-				cb.texelY = 1.0f / static_cast<float>(m_mips[i].h);
-				drawPass(ctx, m_psUp.Get(), m_mips[i].srv.Get(), nullptr,
-					m_mips[i - 1].rtv.Get(), m_mips[i - 1].w, m_mips[i - 1].h, cb, m_additive.Get());
+				cb.texelX = 1.0f / static_cast<float>(mips[i]->desc.width);
+				cb.texelY = 1.0f / static_cast<float>(mips[i]->desc.height);
+				drawPass(ctx, m_psUp.Get(), mips[i]->srv.Get(), nullptr,
+					mips[i - 1]->rtv.Get(), mips[i - 1]->desc.width, mips[i - 1]->desc.height, cb, m_additive.Get());
 			}
 		}
 
 		cb.texelX = 1.0f / static_cast<float>(td.Width);
 		cb.texelY = 1.0f / static_cast<float>(td.Height);
-		drawPass(ctx, m_psComposite.Get(), m_scratch.srv.Get(),
-			bloomOn ? m_mips[0].srv.Get() : nullptr,
+		drawPass(ctx, m_psComposite.Get(), scratch.srv.Get(),
+			bloomOn ? mips[0]->srv.Get() : nullptr,
 			rtv.Get(), td.Width, td.Height, cb, nullptr);
 
 		ID3D11ShaderResourceView* nulls[2] = { nullptr,nullptr };
@@ -206,60 +206,6 @@ namespace FaluEngine
 		ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), dsv.Get());
 		ctx->RSSetViewports(1, &oldVP);
 		ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
-	}
-
-	void PostProcessPass::releaseTargets()
-	{
-		m_scratch = Target{};
-		for (auto& m : m_mips) m = Target{};
-		m_levels = 0;
-		m_targetW = m_targetH = 0;
-		m_targetFormat = DXGI_FORMAT_UNKNOWN;
-	}
-
-	bool PostProcessPass::createTarget(ID3D11Device* device, Target& target, uint32_t w, uint32_t h, DXGI_FORMAT format, bool renderTarget)
-	{
-		target = Target{};
-		D3D11_TEXTURE2D_DESC td = {};
-		td.Width = w;
-		td.Height = h;
-		td.MipLevels = 1;
-		td.ArraySize = 1;
-		td.Format = format;
-		td.SampleDesc.Count = 1;
-		td.Usage = D3D11_USAGE_DEFAULT;
-		td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (renderTarget ? D3D11_BIND_RENDER_TARGET : 0);
-		if(FAILED(device->CreateTexture2D(&td,nullptr,&target.tex))) return false;
-		if(FAILED(device->CreateShaderResourceView(target.tex.Get(), nullptr, &target.srv))) return false;
-		if (renderTarget && FAILED(device->CreateRenderTargetView(target.tex.Get(), nullptr, &target.rtv))) return false;
-		target.w = w;
-		target.h = h;
-
-		return true;
-	}
-
-	bool PostProcessPass::ensureTargets(ID3D11Device* device, uint32_t w, uint32_t h, DXGI_FORMAT format)
-	{
-		if (m_scratch.tex && m_targetW == w && m_targetH == h && m_targetFormat == format)
-			return true;
-
-		releaseTargets();
-
-		if (!createTarget(device, m_scratch, w, h, format, false)) { m_scratch = Target{}; return false; }
-
-		m_levels = 0; uint32_t mw = w, mh = h;
-		for (uint32_t i = 0; i < kMaxLevels; ++i)
-		{
-			mw = (std::max)(1u, mw / 2);
-			mh = (std::max)(1u, mh / 2);
-			if ((std::min)(mw, mh) < 4) break;
-			if (!createTarget(device, m_mips[i], mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT, true)) break;
-			++m_levels;
-		}
-		m_targetW = w;
-		m_targetH = h;
-		m_targetFormat = format;
-		return true;
 	}
 
 	void PostProcessPass::drawPass(ID3D11DeviceContext* ctx, ID3D11PixelShader* ps, ID3D11ShaderResourceView* src0, ID3D11ShaderResourceView* src1, ID3D11RenderTargetView* dst, uint32_t w, uint32_t h, const CB& cb, ID3D11BlendState* blend)

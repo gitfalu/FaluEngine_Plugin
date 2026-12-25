@@ -21,6 +21,32 @@ namespace FaluEngine {
 		[[nodiscard]] bool isValid() const noexcept { return index != 0xFF; }
 	};
 
+	enum class RGFormat : uint8_t { RGBA8_UNorm, RGBA16_Float };
+
+	struct RGTextureDesc
+	{
+		uint32_t width = 0;
+		uint32_t height = 0;
+		RGFormat format = RGFormat::RGBA8_UNorm;
+		[[nodiscard]] bool operator==(const RGTextureDesc& o) const noexcept
+		{
+			return width == o.width && height == o.height && format == o.format;
+		}
+	};
+
+	struct RGPhysicalTexture
+	{
+		virtual ~RGPhysicalTexture() = default;
+	};
+
+	class IRGAllocator
+	{
+	public:
+		virtual ~IRGAllocator() = default;
+		virtual RGPhysicalTexture* acquire(const RGTextureDesc& desc) = 0;
+		virtual void release(RGPhysicalTexture* texture) = 0;
+	};
+
 	class FALU_GRAPHICS_API RenderGraph
 	{
 	public:
@@ -48,7 +74,11 @@ namespace FaluEngine {
 		/// @param name 
 		/// @param hasCOntents 
 		/// @return 
-		[[nodiscard]] RGHandle importResource(const char* name, bool hasCOntents);
+		[[nodiscard]] RGHandle importResource(const char* name, bool hasContents);
+
+		[[nodiscard]] RGHandle createTexture(const char* name, const RGTextureDesc& desc);
+
+		[[nodiscard]] RGPhysicalTexture* texture(RGHandle h) const;
 		/// @brief グラフの外で使用する最終出力
 		/// @param h 
 		void markOutput(RGHandle h);
@@ -56,7 +86,7 @@ namespace FaluEngine {
 		Builder addPass(const char* name, std::function<void()> execute);
 
 		[[nodiscard]] bool compile();
-		void execute() const;
+		void execute(IRGAllocator& allocator);
 
 		[[nodiscard]] const std::string& error() const noexcept { return m_error; }
 		[[nodiscard]] std::size_t passCount() const noexcept { return m_passes.size(); }
@@ -70,6 +100,9 @@ namespace FaluEngine {
 			const char* name;
 			bool hasContents;
 			Lifetime lifetime;
+			bool transient = false;
+			RGTextureDesc desc;
+			RGPhysicalTexture* physical = nullptr;
 		};
 
 		struct Pass

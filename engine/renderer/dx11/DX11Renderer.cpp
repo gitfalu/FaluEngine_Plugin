@@ -12,10 +12,12 @@
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Component.h"
 #include "core/PathResolver.h"
+#include "core/Profiler.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -37,6 +39,8 @@ bool DX11Renderer::init(void* windowHandle, uint32_t width, uint32_t height) {
 
     //-SwapChainの作成
     if (!createDeviceAndSwapChain(hwnd))       return false;
+
+    m_transientPool.init(m_device.Get());
     //-レンダーターゲットを作成
     if (!createRenderTargetView())    return false;
     LOG_INFO("[Renderer] Created RenderTargetView");
@@ -1329,9 +1333,9 @@ void DX11Renderer::restoreMainRenderTarget()
     }
 }
 
-void DX11Renderer::applyPostProcess(const PostProcessParams& params)
+void DX11Renderer::addPostProcessPass(RGHandle sceneColor, const PostProcessParams& params)
 {
-    if (m_postProcessFailed) return;
+    if (m_postProcessFailed || !params.hasEffect()) return;
     if (!m_postProcess)
     {
         m_postProcess = std::make_unique<PostProcessPass>();
@@ -1343,7 +1347,40 @@ void DX11Renderer::applyPostProcess(const PostProcessParams& params)
         }
     }
 
-    m_postProcess->apply(m_device.Get(), m_context.Get(), params);
+    constexpr uint32_t kLevels = PostProcessPass::kMaxLevels;
+    uint32_t w = getActiveWidth();
+    uint32_t h = getActiveHeight();
+
+    const RGHandle scratch = m_renderGraph.createTexture("PostScratch", { w,h,RGFormat::RGBA8_UNorm });
+    std::array<RGHandle, kLevels> mips{};
+    for (uint32_t i = 0; params.bloom && i < kLevels; ++i)
+    {
+        w = (std::max)(1u, w / 2);
+        h = (std::max)(1u, h / 2);
+        if ((std::min)(w, h) < 4) break;
+        mips[i] = m_renderGraph.createTexture("BloopMip", { w,h,RGFormat::RGBA16_Float });
+    }
+
+    auto pass = m_renderGraph.addPass("PostProcess", [this, params, scratch, mips] {
+        FALU_PROFILE_SCOPE("PostProcess");
+        GPUScope gpuScope(m_gpuProfiler, m_context.Get(), "PostProcess");
+
+        PostProcessPass::Targets targets;
+        targets.scratch = static_cast<DX11TransientTexture*>(m_renderGraph.texture(scratch));
+        for (uint32_t i = 0; i < PostProcessPass::kMaxLevels; ++i)
+            targets.mips[i] = static_cast<DX11TransientTexture*>(m_renderGraph.texture(mips[i]));
+        applyPostProcess(params, targets);
+        });
+    pass.read(sceneColor).write(sceneColor).write(scratch);
+    for (const RGHandle mip : mips)
+    {
+        if (mip.isValid()) pass.write(mip);
+    }
+}
+
+void DX11Renderer::applyPostProcess(const PostProcessParams& params,const PostProcessPass::Targets& targets)
+{
+    m_postProcess->apply(m_context.Get(), params, targets);
 
     m_context->IASetInputLayout(m_inputLayout.Get());
     m_context->RSSetState(m_rasterizerState.Get());
@@ -1417,6 +1454,7 @@ void DX11Renderer::updateLights(const LightCB& lightData)
 
 void DX11Renderer::shutdown() {
     m_gpuProfiler.shutdown();
+    m_transientPool.clear();
     if (m_context) m_context->ClearState();
     LOG_INFO("DX11Renderer shutdown");
 }
@@ -1451,6 +1489,7 @@ void DX11Renderer::beginFrame() {
 
 void DX11Renderer::endFrame() {
     m_gpuProfiler.endFrame(m_context.Get());
+    m_transientPool.endFrame();
     //-バックバッファの情報をフロントバッファに置き換える
     m_swapChain->Present(m_vsync ? 1 : 0, 0);
 }

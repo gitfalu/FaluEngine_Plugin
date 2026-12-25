@@ -342,9 +342,7 @@ void Scene::onRender(bool useOwnCamera) {
         .read(shadowMap).read(sceneDepth)
         .write(sceneColor);
 
-    graph.addPass("PostProcess", [this, renderer] { renderPostProcess(renderer); })
-        .read(sceneColor)
-        .write(sceneColor);
+    addPostProcessPass(renderer,sceneColor);
 
     if (useOwnCamera)
     {
@@ -357,7 +355,7 @@ void Scene::onRender(bool useOwnCamera) {
         LOG_ERROR("RenderGraph: {}", graph.error());
         return;
     }
-    graph.execute();
+    renderer->executeRenderGraph();
 }
 
 Entity Scene::findEntityByName(const std::string& name)
@@ -813,7 +811,7 @@ void Scene::renderSky(DX11Renderer* renderer)
     }
 }
 
-void Scene::renderPostProcess(DX11Renderer* renderer)
+void Scene::addPostProcessPass(DX11Renderer* renderer, RGHandle sceneColor)
 {
     const PostProcessComponent* pp = nullptr;
     for (auto e : m_registry.view<PostProcessComponent>())
@@ -822,8 +820,6 @@ void Scene::renderPostProcess(DX11Renderer* renderer)
         if (c.enabled) { pp = &c; break; }
     }
     if (!pp) return;
-
-    FALU_RENDER_SCOPE(renderer, "PostProcess");
 
     PostProcessParams params;
     params.bloom = pp->bloom;
@@ -835,7 +831,7 @@ void Scene::renderPostProcess(DX11Renderer* renderer)
     params.saturation = pp->saturation;
     params.vignetteIntensity = pp->vignetteIntensity;
     params.vignetteSmoothness = pp->vignetteSmoothness;
-    renderer->applyPostProcess(params);
+    renderer->addPostProcessPass(sceneColor,params);
 }
 
 void Scene::renderUI(DX11Renderer* renderer)

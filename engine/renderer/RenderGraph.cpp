@@ -25,6 +25,21 @@ namespace FaluEngine
 		return { static_cast<uint8_t>(m_resources.size() - 1) };
 	}
 
+	RGHandle FaluEngine::RenderGraph::createTexture(const char* name, const RGTextureDesc& desc)
+	{
+		const RGHandle h = importResource(name, false);
+		if (h.isValid())
+		{
+			m_resources[h.index].transient = true;
+			m_resources[h.index].desc = desc;
+		}
+		return h;
+	}
+
+	RGPhysicalTexture* FaluEngine::RenderGraph::texture(RGHandle h) const
+	{
+		return h.index < m_resources.size() ? m_resources[h.index].physical : nullptr;
+	}
 
 	uint32_t RenderGraph::bitOf(RGHandle h)
 	{
@@ -122,12 +137,30 @@ namespace FaluEngine
 		return true;
 	}
 
-	void RenderGraph::execute() const
+	void RenderGraph::execute(IRGAllocator& allocator)
 	{
 		if (!m_compiled) return;
-		for (const Pass& p : m_passes)
+		for (std::size_t i = 0;i < m_passes.size();++i)
 		{
-			if (!p.culled && p.execute) p.execute();
+			const Pass& p = m_passes[i];
+			if (p.culled) continue;
+			const int index = static_cast<int>(i);
+
+			for (Resource& r : m_resources)
+			{
+				if (r.transient && r.lifetime.first == index) r.physical = allocator.acquire(r.desc);
+			}
+
+			if (p.execute) p.execute();
+
+			for (Resource& r : m_resources)
+			{
+				if (r.physical && r.lifetime.last == index)
+				{
+					allocator.release(r.physical);
+					r.physical = nullptr;
+				}
+			}
 		}
 	}
 } // namespace FaluEngine

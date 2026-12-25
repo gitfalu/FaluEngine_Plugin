@@ -280,9 +280,11 @@ public:
 
     /// @brief グリッド描画を深度テストを入れて行う
     void drawGrid();
-    /// @brief ポストプロセスを適用する。対象は現在のレンダーターゲットビュー
+    /// @brief ポストプロセスと中間テクスチャをグラフへ登録する
     /// @param params 
-    void applyPostProcess(const PostProcessParams& params);
+    void addPostProcessPass(RGHandle sceneColor,const PostProcessParams& params);
+
+    void executeRenderGraph() { m_renderGraph.execute(m_transientPool); }
 
     void setClearColor(float r, float g, float b, float a = 1.0f) {
         m_clearColor[0] = r; m_clearColor[1] = g;
@@ -444,6 +446,10 @@ private:
     bool createGridResources();
 
     void updateViewport();
+    /// @brief 
+    /// @param params 
+    /// @param targets 
+    void applyPostProcess(const PostProcessParams& params, const PostProcessPass::Targets& targets);
 
 private:
     ComPtr<ID3D11Device>            m_device;
@@ -480,6 +486,7 @@ private:
     ComPtr<ID3D11BlendState> m_alphaBlendState;
     FrameAllocator m_frameAllocator;
     RenderGraph m_renderGraph;
+    DX11TransientPool m_transientPool;
 
     // EnvironmentMap
     std::unique_ptr<EnvironmentMap> m_environmentMap;

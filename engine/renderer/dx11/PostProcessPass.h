@@ -15,6 +15,8 @@
 
 #include <cstdint>
 
+#include "DX11TransientPool.h"
+
 namespace FaluEngine
 {
 	struct PostProcessParams
@@ -28,28 +30,35 @@ namespace FaluEngine
 		float saturation = 1.1f;
 		float vignetteIntensity = 0.25f;
 		float vignetteSmoothness = 0.5f;
+
+		[[nodiscard]] bool hasEffect() const noexcept
+		{
+			auto differs = [](float v) { return v < 0.999f || v > 1.001f; };
+			return bloom || fxaa || differs(exposure) || differs(contrast) || 
+				differs(saturation) || vignetteIntensity > 1e-3f;
+		}
 	};
 
 	class FALU_GRAPHICS_API PostProcessPass
 	{
 	public:
+		static constexpr uint32_t kMaxLevels = 5;
+
+		struct Targets
+		{
+			DX11TransientTexture* scratch = nullptr;
+			DX11TransientTexture* mips[kMaxLevels] = {};
+		};
+
 		bool init(ID3D11Device* device);
 		void shutdown();
 
-		void apply(ID3D11Device* device, ID3D11DeviceContext* ctx, const PostProcessParams& params);
+		void apply(ID3D11DeviceContext* ctx, const PostProcessParams& params,const Targets& targets);
 
 		[[nodiscard]] bool isReady() const noexcept { return m_ready; }
 
 	private:
 		template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
-
-		struct Target
-		{
-			ComPtr<ID3D11Texture2D> tex;
-			ComPtr<ID3D11RenderTargetView> rtv;
-			ComPtr<ID3D11ShaderResourceView> srv;
-			uint32_t w = 0, h = 0;
-		};
 
 		struct CB
 		{
@@ -60,12 +69,6 @@ namespace FaluEngine
 			int32_t fxaaEnabled = 0, bloomEnabled = 0;
 		};
 
-		static constexpr uint32_t kMaxLevels = 5;
-
-		void releaseTargets();
-		bool createTarget(ID3D11Device* device, Target& target, uint32_t w, uint32_t h,
-			DXGI_FORMAT format, bool renderTarget);
-		bool ensureTargets(ID3D11Device* device, uint32_t w, uint32_t h, DXGI_FORMAT format);
 		void drawPass(ID3D11DeviceContext* ctx, ID3D11PixelShader* ps,
 			ID3D11ShaderResourceView* src0, ID3D11ShaderResourceView* src1,
 			ID3D11RenderTargetView* dst, uint32_t w, uint32_t h,
@@ -79,11 +82,6 @@ namespace FaluEngine
 		ComPtr<ID3D11DepthStencilState> m_depthOff;
 		ComPtr<ID3D11BlendState> m_additive;
 
-		Target m_scratch;
-		Target m_mips[kMaxLevels];
-		uint32_t m_levels = 0;
-		uint32_t m_targetW = 0, m_targetH = 0;
-		DXGI_FORMAT m_targetFormat = DXGI_FORMAT_UNKNOWN;
 		bool m_ready = false;
 		bool m_warnedFormat = false;
 	};
