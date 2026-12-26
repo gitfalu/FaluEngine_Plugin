@@ -2839,8 +2839,6 @@ void DX11Renderer::generatePrefilterMap()
     m_context->PSSetShaderResources(0, 1, &nullSRV);
 
     restoreMainRenderTarget();
-
-    LOG_INFO("PrefilterMap generated ({} mips)", maxMips);
 }
 
 void DX11Renderer::generateBRDFLUT()
