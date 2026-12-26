@@ -12,7 +12,13 @@ struct TextureAsset : Asset {
     uint32_t height = 0;
     uint32_t mipLevels = 1;
 
+    // 値そのまま
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+    // sRGBとしてリニア化して読むビュー
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srgbSrv;
+    /// @brief 色として扱うスロット用のビュー
+    /// @return 
+    ID3D11ShaderResourceView* colorSRV() const { return srgbSrv ? srgbSrv.Get() : srv.Get(); }
     // ID3D11ShaderResourceView* srv = nullptr; // DirectX 統合後に追加
 };
 

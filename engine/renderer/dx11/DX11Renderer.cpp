@@ -1693,11 +1693,11 @@ namespace
         ID3D11ShaderResourceView* srvs[5] = { nullptr,nullptr,nullptr,nullptr,nullptr };
         if (material)
         {// 使用するMapのみBindする
-            if (mat.useAlbedoMap)       srvs[0] = material->cachedAlbedoMap->srv.Get();
+            if (mat.useAlbedoMap)       srvs[0] = material->cachedAlbedoMap->colorSRV();
             if (mat.useMetallicMap)     srvs[1] = material->cachedMetallicMap->srv.Get();
             if (mat.useNormalMap)       srvs[2] = material->cachedNormalMap->srv.Get();
             if (mat.useAOMap)           srvs[3] = material->cachedAOMap->srv.Get();
-            if (mat.useEmissiveMap)     srvs[4] = material->cachedEmissiveMap->srv.Get();
+            if (mat.useEmissiveMap)     srvs[4] = material->cachedEmissiveMap->colorSRV();
         }
         //-BindしたMapをシェーダーリソースに流す
         ctx->PSSetShaderResources(0, 5, srvs);

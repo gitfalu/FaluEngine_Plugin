@@ -219,14 +219,19 @@ float calcShadow(float3 worldPos,float3 N,float NdotL)
     return result;
 }
 
+float3 toLinear(float3 c)
+{
+    return pow(max(c, 0.0f), 2.2f);
+}
+
 float4 PS(PSInput pin) : SV_TARGET
 {
     // Calc Albedo
-    float4 albedo = albedoColor;
+    float4 albedo = float4(toLinear(albedoColor.rgb), albedoColor.a);
     if(useAlbedoMap != 0)
         albedo *= gAlbedoMap.Sample(gSampler, pin.uv);
     const float surfaceAlpha = albedo.a;
-    albedo *= pin.color;
+    albedo.rgb *= toLinear(pin.color.rgb);
     albedo.a = surfaceAlpha;
     
     if (alphaCutoff > 0.0f)
@@ -250,9 +255,9 @@ float4 PS(PSInput pin) : SV_TARGET
     float3 emissive = float3(0, 0, 0);
     if(useEmissiveMap != 0)
         emissive = gEmissiveMap.Sample(gSampler, pin.uv).rgb *
-                    emissiveColor * emissiveStrength;
+                    toLinear(emissiveColor) * emissiveStrength;
     else
-        emissive = emissiveColor * emissiveStrength;
+        emissive = toLinear(emissiveColor) * emissiveStrength;
     
     // Get normal 
     float3 N = normalize(pin.normal);
