@@ -215,19 +215,6 @@ float calcShadow(float3 worldPos,float3 N,float NdotL)
     return result;
 }
 
-static const float kTonemapExposure = 0.8f;
-
-// トーンマッピングに使用する定数群
-float3 ACESFilm(float3 x)
-{
-    const float a = 2.51f;
-    const float b = 0.03f;
-    const float c = 2.43f;
-    const float d = 0.59f;
-    const float e = 0.14f;
-    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
-}
-
 float4 PS(PSInput pin) : SV_TARGET
 {
     // Calc Albedo
@@ -363,11 +350,6 @@ float4 PS(PSInput pin) : SV_TARGET
     // ambient
     float3 ambient = (diffuseIBL + specularIBL) * ao + ambientColor.rgb * albedo.rgb * ao;
     float3 color = ambient + Lo + emissive;
-    
-    // Tone Mapping
-    // ACESフィルム調のトーンマッピング
-    color = ACESFilm(color * kTonemapExposure);
-    color = pow(color, float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
-   
+    // リニアHDRのまま出力を行う
     return float4(color, albedo.a);
 }

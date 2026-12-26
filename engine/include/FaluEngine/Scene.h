@@ -84,7 +84,7 @@ namespace FaluEngine {
         void renderMeshes(class DX11Renderer* renderer,bool transparentPass = false);
         
         void renderSky(class DX11Renderer* renderer);
-        void addPostProcessPass(class DX11Renderer* renderer,struct RGHandle sceneColor);
+        void addPostProcessPass(class DX11Renderer* renderer, struct RGHandle sceneHDR, struct RGHandle sceneColor);
         void renderUI(class DX11Renderer* renderer);
         void updateUILayout(DX11Renderer* renderer);
         void updateUIInteraction();

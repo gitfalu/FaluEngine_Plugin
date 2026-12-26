@@ -16,12 +16,12 @@ namespace FaluEngine
 		FALU_PROP(bool, enabled, true);
 
 		FALU_PROP(bool, bloom, true, FieldAttr().Grouped("Bloom").Tip("明るい部分をにじませる"));
-		FALU_PROP(float, bloomThreshold, 0.8f, FieldAttr::Range(0.0f, 1.5f, 0.01f).Grouped("Bloom").Tip("この明るさを超えた部分が光る"));
-		FALU_PROP(float, bloomIntensity, 0.35f, FieldAttr::Range(0.0f, 2.0f, 0.01f).Grouped("Bloom").Tip("光るにじみの強さ"));
+		FALU_PROP(float, bloomThreshold, 1.0f, FieldAttr::Range(0.0f, 8.0f, 0.01f).Grouped("Bloom").Tip("この明るさを超えた部分が光る"));
+		FALU_PROP(float, bloomIntensity, 0.15f, FieldAttr::Range(0.0f, 2.0f, 0.01f).Grouped("Bloom").Tip("光るにじみの強さ"));
 
 		FALU_PROP(bool, fxaa, true, FieldAttr().Grouped("Anti-Aliasing").Tip("輪郭のギザギザを軽減する"));
 
-		FALU_PROP(float, exposure, 1.0f, FieldAttr::Range(0.2f, 3.0f, 0.01f).Grouped("Color").Tip("全体の明るさ"));
+		FALU_PROP(float, exposure, 1.0f, FieldAttr::Range(0.2f, 3.0f, 0.01f).Grouped("Color").Tip("露出。トーンマップ前の明るさを調整する(白飛びしにくい)"));
 		FALU_PROP(float, contrast, 1.05f, FieldAttr::Range(0.5f, 1.5f, 0.01f).Grouped("Color").Tip("明暗の差"));
 		FALU_PROP(float, saturation, 1.1f, FieldAttr::Range(0.0f, 2.0f, 0.01f).Grouped("Color").Tip("色の鮮やかさ"));
 

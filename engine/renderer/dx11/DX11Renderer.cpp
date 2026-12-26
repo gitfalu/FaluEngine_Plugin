@@ -1315,6 +1315,22 @@ void DX11Renderer::updateViewport()
 
 void DX11Renderer::restoreMainRenderTarget()
 {
+    if (m_hdrSceneRTV)
+    {
+        ID3D11DepthStencilView* dsv = m_dsv.Get();
+        if (m_offscreen && m_sceneRT && m_sceneRT->isValid()) dsv = m_sceneRT->getDSV();
+        else if (m_gameOffscreen && m_gameRT && m_gameRT->isValid()) dsv = m_gameRT->getDSV();
+
+        m_context->OMSetRenderTargets(1, &m_hdrSceneRTV, dsv);
+
+        D3D11_VIEWPORT vp = {};
+        vp.Width = static_cast<float>(getActiveWidth());
+        vp.Height = static_cast<float>(getActiveHeight());
+        vp.MaxDepth = 1.0f;
+        m_context->RSSetViewports(1, &vp);
+        return;
+    }
+
     //-SceneRTが有効な場合SceneRTをバインド
     if (m_offscreen && m_sceneRT && m_sceneRT->isValid())
     {
@@ -1333,25 +1349,64 @@ void DX11Renderer::restoreMainRenderTarget()
     }
 }
 
-void DX11Renderer::addPostProcessPass(RGHandle sceneColor, const PostProcessParams& params)
+bool DX11Renderer::preparePostProcess()
 {
-    if (m_postProcessFailed || !params.hasEffect()) return;
-    if (!m_postProcess)
-    {
-        m_postProcess = std::make_unique<PostProcessPass>();
-        if (!m_postProcess->init(m_device.Get()))
-        {
-            LOG_WARN("PostProcess unavailable: shaders failed to initialize");
-            m_postProcessFailed = true;
-            return;
-        }
-    }
+    if (m_postProcessFailed) return false;
+    if (m_postProcess) return true;
 
+    m_postProcess = std::make_unique<PostProcessPass>();
+    if (!m_postProcess->init(m_device.Get()))
+    {
+        LOG_WARN("PostProcess unavailable: rendering without HDR");
+        m_postProcess.reset();
+        m_postProcessFailed = true;
+        return false;
+    }
+    return true;
+}
+
+RGHandle DX11Renderer::createSceneHDR()
+{
+    return m_renderGraph.createTexture("SceneHDR",
+        { getActiveWidth(),getActiveHeight(),RGFormat::RGBA16_Float });
+}
+
+namespace
+{
+    float displayToSceneLinear(float display)
+    {
+        const float y = std::pow(std::clamp(display, 0.0f, 0.95f), 2.2f);
+        const float qa = 2.51f - y * 2.43f;
+        const float qb = 0.03f - y * 0.59f;
+        const float x = (-qb + std::sqrt(qb * qb + 4.0f * qa * y * 0.14f)) / (2.0f * qa);
+        return x / 0.8f;
+    }
+}
+
+void DX11Renderer::beginHDRScene(RGHandle sceneHDR)
+{
+    auto* texture = static_cast<DX11TransientTexture*>(m_renderGraph.texture(sceneHDR));
+    if (!texture) return;
+
+    m_hdrSceneRTV = texture->rtv.Get();
+    restoreMainRenderTarget();
+
+    const float clearColor[4] = {
+        displayToSceneLinear(m_clearColor[0]),displayToSceneLinear(m_clearColor[1]),
+        displayToSceneLinear(m_clearColor[2]),m_clearColor[3]
+    };
+    m_context->ClearRenderTargetView(m_hdrSceneRTV, clearColor);
+}
+
+
+void DX11Renderer::addPostProcessPass(RGHandle sceneHDR, RGHandle sceneColor, const PostProcessParams& params)
+{
     constexpr uint32_t kLevels = PostProcessPass::kMaxLevels;
     uint32_t w = getActiveWidth();
     uint32_t h = getActiveHeight();
 
-    const RGHandle scratch = m_renderGraph.createTexture("PostScratch", { w,h,RGFormat::RGBA8_UNorm });
+    RGHandle scratch;
+    if (params.fxaa) scratch = m_renderGraph.createTexture("PostScratch",{ w, h, RGFormat::RGBA8_UNorm });
     std::array<RGHandle, kLevels> mips{};
     for (uint32_t i = 0; params.bloom && i < kLevels; ++i)
     {
@@ -1361,26 +1416,33 @@ void DX11Renderer::addPostProcessPass(RGHandle sceneColor, const PostProcessPara
         mips[i] = m_renderGraph.createTexture("BloopMip", { w,h,RGFormat::RGBA16_Float });
     }
 
-    auto pass = m_renderGraph.addPass("PostProcess", [this, params, scratch, mips] {
+    auto pass = m_renderGraph.addPass("PostProcess", [this, params, sceneHDR, scratch, mips] {
         FALU_PROFILE_SCOPE("PostProcess");
         GPUScope gpuScope(m_gpuProfiler, m_context.Get(), "PostProcess");
 
         PostProcessPass::Targets targets;
-        targets.scratch = static_cast<DX11TransientTexture*>(m_renderGraph.texture(scratch));
+        if(scratch.isValid())
+            targets.scratch = static_cast<DX11TransientTexture*>(m_renderGraph.texture(scratch));
         for (uint32_t i = 0; i < PostProcessPass::kMaxLevels; ++i)
             targets.mips[i] = static_cast<DX11TransientTexture*>(m_renderGraph.texture(mips[i]));
-        applyPostProcess(params, targets);
+        auto* hdr = static_cast<DX11TransientTexture*>(m_renderGraph.texture(sceneHDR));
+
+        m_hdrSceneRTV = nullptr;
+        restoreMainRenderTarget();
+        if (hdr) applyPostProcess(params,hdr->srv.Get(), targets);
         });
-    pass.read(sceneColor).write(sceneColor).write(scratch);
+    pass.read(sceneHDR).write(sceneColor);
+    if (scratch.isValid()) pass.write(scratch);
     for (const RGHandle mip : mips)
     {
         if (mip.isValid()) pass.write(mip);
     }
 }
 
-void DX11Renderer::applyPostProcess(const PostProcessParams& params,const PostProcessPass::Targets& targets)
+void DX11Renderer::applyPostProcess(const PostProcessParams& params,ID3D11ShaderResourceView* hdrScene,
+    const PostProcessPass::Targets& targets)
 {
-    m_postProcess->apply(m_context.Get(), params, targets);
+    m_postProcess->apply(m_context.Get(), params, hdrScene, targets);
 
     m_context->IASetInputLayout(m_inputLayout.Get());
     m_context->RSSetState(m_rasterizerState.Get());
@@ -1939,7 +2001,32 @@ void DX11Renderer::drawSkySphere(const glm::mat4& view, const glm::mat4& proj, c
     m_context->Unmap(m_skyCB.Get(), 0);
 
     m_context->Map(m_skySettingsCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-    memcpy(mapped.pData, &settings, sizeof(SkySettingsCB));
+    SkySettingsCB cbData = settings;
+    if (srv)
+    {
+        D3D11_SHADER_RESOURCE_VIEW_DESC desc = {};
+        srv->GetDesc(&desc);
+        switch (desc.Format)
+        {
+        case DXGI_FORMAT_R32G32B32A32_FLOAT:
+        case DXGI_FORMAT_R32G32B32_FLOAT:
+        case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        case DXGI_FORMAT_R11G11B10_FLOAT:
+        case DXGI_FORMAT_BC6H_UF16:
+        case DXGI_FORMAT_BC6H_SF16:
+        case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
+        case DXGI_FORMAT_BC1_UNORM_SRGB:
+        case DXGI_FORMAT_BC3_UNORM_SRGB:
+        case DXGI_FORMAT_BC7_UNORM_SRGB:
+            cbData.linearTexture = 1;
+            break;
+        default:
+            break;
+        }
+    }
+    memcpy(mapped.pData, &cbData, sizeof(SkySettingsCB));
     m_context->Unmap(m_skySettingsCB.Get(), 0);
 
     m_context->OMSetDepthStencilState(m_skyDepthState.Get(), 0);

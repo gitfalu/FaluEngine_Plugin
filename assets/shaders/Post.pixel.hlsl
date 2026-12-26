@@ -11,8 +11,8 @@ cbuffer PostCB : register(b0)
     float saturation;
     float vignetteIntensity;
     float vignetteSmoothness;
-    int fxaaEnabled;
     int bloomEnabled;
+    float _postPad;
 };
 
 Texture2D gSource : register(t0);
@@ -27,6 +27,21 @@ struct PSInput
 
 static const float3 kLuma = float3(0.299f, 0.587f, 0.114f);
 
+static const float kTonemapExposure = 0.8f;
+
+static const float kBloomClamp = 64.0f;
+
+float3 ACESFilm(float3 x)
+{
+    const float a = 2.51f;
+    const float b = 0.03f;
+    const float c = 2.43f;
+    const float d = 0.59f;
+    const float e = 0.14f;
+    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+
+}
+
 float3 sampleSrc(float2 uv)
 {
     return gSource.SampleLevel(gLinear, uv, 0).rgb;
@@ -39,6 +54,7 @@ float4 PSPrefilter(PSInput pin) : SV_Target
              + sampleSrc(pin.uv + texelSize * float2(-1.0f, 1.0f))
              + sampleSrc(pin.uv + texelSize * float2(1.0f, 1.0f));
     c *= 0.25f;
+    c = min(c * exposure * kTonemapExposure, kBloomClamp);
     
     // è‡’l‚ð‚È‚ß‚ç‚É‚·‚é
     float brightness = max(c.r, max(c.g, c.b));
@@ -104,14 +120,20 @@ float3 fxaa(float2 uv)
     return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
 }
 
+float4 PSFxaa(PSInput pin) : SV_Target
+{
+    return float4(fxaa(pin.uv), 1.0f);
+}
+
 float4 PSComposite(PSInput pin) : SV_Target
 {
-    float3 c = (fxaaEnabled != 0) ? fxaa(pin.uv) : sampleSrc(pin.uv);
+    float3 c = sampleSrc(pin.uv) * exposure * kTonemapExposure;
     
-    if(bloomEnabled != 0)
+    if (bloomEnabled != 0)
         c += gBloom.SampleLevel(gLinear, pin.uv, 0).rgb * bloomIntensity;
     
-    c *= exposure;
+    c = ACESFilm(c);
+    c = pow(c, 1.0f / 2.2f);
     c = (c - 0.5f) * contrast + 0.5f;
     c = lerp(dot(c, kLuma).xxx, c, saturation);
     

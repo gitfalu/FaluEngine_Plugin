@@ -53,6 +53,7 @@ namespace FaluEngine
 		if (!makePS("PSDownsample", m_psDown)) return false;
 		if (!makePS("PSUpsample", m_psUp)) return false;
 		if (!makePS("PSComposite", m_psComposite)) return false;
+		if (!makePS("PSFxaa", m_psFxaa)) return false;
 
 		D3D11_BUFFER_DESC bd = {};
 		bd.ByteWidth = sizeof(CB);
@@ -101,6 +102,7 @@ namespace FaluEngine
 		m_psPrefilter.Reset();
 		m_psDown.Reset();
 		m_psUp.Reset();
+		m_psFxaa.Reset();
 		m_psComposite.Reset();
 		m_cb.Reset();
 		m_sampler.Reset();
@@ -110,9 +112,10 @@ namespace FaluEngine
 		m_ready = false;
 	}
 
-	void PostProcessPass::apply(ID3D11DeviceContext* ctx, const PostProcessParams& params,const Targets& targets)
+	void PostProcessPass::apply(ID3D11DeviceContext* ctx, const PostProcessParams& params,
+		ID3D11ShaderResourceView* hdrScene,const Targets& targets)
 	{
-		if (!m_ready || !targets.scratch) return;
+		if (!m_ready || !hdrScene) return;
 
 		ComPtr<ID3D11RenderTargetView> rtv;
 		ComPtr<ID3D11DepthStencilView> dsv;
@@ -126,23 +129,10 @@ namespace FaluEngine
 
 		D3D11_TEXTURE2D_DESC td = {};
 		tex->GetDesc(&td);
-		if (td.SampleDesc.Count != 1 || td.Format != DXGI_FORMAT_R8G8B8A8_UNORM)
-		{
-			if (!m_warnedFormat)
-			{
-				m_warnedFormat = true;
-				LOG_WARN("PostProcess: unsupported render target (MSAA or format {}); skipped", static_cast<int>(td.Format));
-			}
-			return;
-		}
 
 		UINT numVP = 1;
 		D3D11_VIEWPORT oldVP = {};
 		ctx->RSGetViewports(&numVP, &oldVP);
-
-		const DX11TransientTexture& scratch = *targets.scratch;
-		if (scratch.desc.width != td.Width || scratch.desc.height != td.Height) return;
-		ctx->CopyResource(scratch.tex.Get(), tex.Get());
 
 		const auto& mips = targets.mips;
 		int32_t levels = 0;
@@ -166,16 +156,15 @@ namespace FaluEngine
 		cb.saturation = params.saturation;
 		cb.vignetteIntensity = params.vignetteIntensity;
 		cb.vignetteSmoothness = params.vignetteSmoothness;
-		cb.fxaaEnabled = params.fxaa ? 1 : 0;
 
 		const bool bloomOn = params.bloom && levels > 0;
 		cb.bloomEnabled = bloomOn ? 1 : 0;
 
 		if (bloomOn)
 		{
-			cb.texelX = 1.0f / static_cast<float>(scratch.desc.width);
-			cb.texelY = 1.0f / static_cast<float>(scratch.desc.height);
-			drawPass(ctx, m_psPrefilter.Get(), scratch.srv.Get(), nullptr,
+			cb.texelX = 1.0f / static_cast<float>(td.Width);
+			cb.texelY = 1.0f / static_cast<float>(td.Height);
+			drawPass(ctx, m_psPrefilter.Get(), hdrScene, nullptr,
 				mips[0]->rtv.Get(), mips[0]->desc.width, mips[0]->desc.height, cb, nullptr);
 
 			for (uint32_t i = 1; i < levels; ++i)
@@ -197,9 +186,15 @@ namespace FaluEngine
 
 		cb.texelX = 1.0f / static_cast<float>(td.Width);
 		cb.texelY = 1.0f / static_cast<float>(td.Height);
-		drawPass(ctx, m_psComposite.Get(), scratch.srv.Get(),
+		const DX11TransientTexture* scratch = params.fxaa ? targets.scratch : nullptr;
+		drawPass(ctx, m_psComposite.Get(), hdrScene,
 			bloomOn ? mips[0]->srv.Get() : nullptr,
-			rtv.Get(), td.Width, td.Height, cb, nullptr);
+			scratch ? scratch->rtv.Get() : rtv.Get(), td.Width, td.Height, cb, nullptr);
+		if (scratch)
+		{
+			drawPass(ctx,m_psFxaa.Get(), scratch->srv.Get(), nullptr,
+				rtv.Get(), td.Width, td.Height, cb, nullptr);
+		}
 
 		ID3D11ShaderResourceView* nulls[2] = { nullptr,nullptr };
 		ctx->PSSetShaderResources(0, 2, nulls);

@@ -323,26 +323,32 @@ void Scene::onRender(bool useOwnCamera) {
     const RGHandle sceneDepth = graph.importResource("SceneDepth", false);
     graph.markOutput(sceneColor);
 
+    const bool useHDR = renderer->preparePostProcess();
+    const RGHandle sceneTarget = useHDR ? renderer->createSceneHDR() : sceneColor;
+
     graph.addPass("Shadow", [this, renderer] {
         renderShadowPass(renderer, renderer->getView(), renderer->getProjection());
         }).write(shadowMap);
 
-    graph.addPass("Opaque", [this, renderer] { renderMeshes(renderer, false); })
+    graph.addPass("Opaque", [this, renderer,sceneTarget,useHDR] { 
+        if (useHDR) renderer->beginHDRScene(sceneTarget);
+        renderMeshes(renderer, false); 
+        })
         .read(shadowMap)
-        .write(sceneColor).write(sceneDepth);
+        .write(sceneTarget).write(sceneDepth);
 
     graph.addPass("Sky", [this, renderer] {
         renderSky(renderer);
         renderer->restoreMainRenderTarget();
         })
         .read(sceneDepth)
-        .write(sceneColor);
+        .write(sceneTarget);
 
     graph.addPass("Transparent", [this, renderer] {renderMeshes(renderer, true); })
         .read(shadowMap).read(sceneDepth)
-        .write(sceneColor);
+        .write(sceneTarget);
 
-    addPostProcessPass(renderer,sceneColor);
+    if (useHDR) addPostProcessPass(renderer, sceneTarget, sceneColor);
 
     if (useOwnCamera)
     {
@@ -811,7 +817,7 @@ void Scene::renderSky(DX11Renderer* renderer)
     }
 }
 
-void Scene::addPostProcessPass(DX11Renderer* renderer, RGHandle sceneColor)
+void Scene::addPostProcessPass(DX11Renderer* renderer,RGHandle sceneHDR, RGHandle sceneColor)
 {
     const PostProcessComponent* pp = nullptr;
     for (auto e : m_registry.view<PostProcessComponent>())
@@ -819,9 +825,18 @@ void Scene::addPostProcessPass(DX11Renderer* renderer, RGHandle sceneColor)
         const auto& c = m_registry.get<PostProcessComponent>(e);
         if (c.enabled) { pp = &c; break; }
     }
-    if (!pp) return;
-
     PostProcessParams params;
+    if (!pp)
+    {
+        params.bloom = false;
+        params.fxaa = false;
+        params.contrast = 1.0f;
+        params.saturation = 1.0f;
+        params.vignetteIntensity = 0.0f;
+        renderer->addPostProcessPass(sceneHDR, sceneColor, params);
+        return;
+    }
+
     params.bloom = pp->bloom;
     params.bloomThreshold = pp->bloomThreshold;
     params.bloomIntensity = pp->bloomIntensity;
@@ -831,7 +846,7 @@ void Scene::addPostProcessPass(DX11Renderer* renderer, RGHandle sceneColor)
     params.saturation = pp->saturation;
     params.vignetteIntensity = pp->vignetteIntensity;
     params.vignetteSmoothness = pp->vignetteSmoothness;
-    renderer->addPostProcessPass(sceneColor,params);
+    renderer->addPostProcessPass(sceneHDR, sceneColor, params);
 }
 
 void Scene::renderUI(DX11Renderer* renderer)

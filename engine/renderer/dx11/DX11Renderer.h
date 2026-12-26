@@ -149,7 +149,8 @@ struct FALU_GRAPHICS_API SkySettingsCB
     glm::vec4 horizonColor; //-並行色
     int useTexture = 0;     //-テクスチャの使用フラグ
     float exposure = 1.0f;  //-空の明るさ
-    float _pad[2] = {};     //-
+    int linearTexture = 0;
+    float _pad = 0.0f;
 };
 
 /// @brief 
@@ -280,9 +281,21 @@ public:
 
     /// @brief グリッド描画を深度テストを入れて行う
     void drawGrid();
-    /// @brief ポストプロセスと中間テクスチャをグラフへ登録する
+
+    /// @brief ポストプロセスが使える状態にする
+    /// @return 
+    [[nodiscard]] bool preparePostProcess();
+    /// @brief シーン描画先のテクスチャをグラフに作成する
+    /// @return 
+    [[nodiscard]] RGHandle createSceneHDR();
+    /// @brief 
+    /// @param sceneHDR 
+    void beginHDRScene(RGHandle sceneHDR);
+    /// @brief トーンマップとポストプロセスをグラフへ登録する
+    /// @param sceneHDR 
+    /// @param sceneColor 
     /// @param params 
-    void addPostProcessPass(RGHandle sceneColor,const PostProcessParams& params);
+    void addPostProcessPass(RGHandle sceneHDR,RGHandle sceneColor,const PostProcessParams& params);
 
     void executeRenderGraph() { m_renderGraph.execute(m_transientPool); }
 
@@ -449,7 +462,8 @@ private:
     /// @brief 
     /// @param params 
     /// @param targets 
-    void applyPostProcess(const PostProcessParams& params, const PostProcessPass::Targets& targets);
+    void applyPostProcess(const PostProcessParams& params, ID3D11ShaderResourceView* hdrScene,
+        const PostProcessPass::Targets& targets);
 
 private:
     ComPtr<ID3D11Device>            m_device;
@@ -522,6 +536,7 @@ private:
     // PostProcess(初回使用時に作成を行う)
     std::unique_ptr<PostProcessPass> m_postProcess;
     bool m_postProcessFailed = false;
+    ID3D11RenderTargetView* m_hdrSceneRTV = nullptr;
 
     // SkySphere
     ComPtr<ID3D11VertexShader> m_skyVS;

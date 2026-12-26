@@ -5,7 +5,8 @@ cbuffer SkySettingsCB : register(b1)
     float4 horizonColor;
     int useTexture;
     float exposure;
-    float2 _pad;
+    int linearTexture;
+    float _pad;
 };
 
 Texture2D gSkyTexture : register(t0);
@@ -26,6 +27,11 @@ float2 dirToUV(float3 dir)
     return float2(u, v);
 }
 
+float3 toLinear(float3 c)
+{
+    return pow(max(c, 0.0f), 2.2f);
+}
+
 float4 PS(PSInput input) : SV_TARGET
 {
     float3 dir = normalize(input.localPos);
@@ -34,7 +40,8 @@ float4 PS(PSInput input) : SV_TARGET
     {
         float2 uv = dirToUV(dir);
         float4 texColor = gSkyTexture.Sample(gSampler, uv);
-        return float4(texColor.rgb * exposure, 1.0f);
+        float3 rgb = linearTexture != 0 ? texColor.rgb : toLinear(texColor.rgb);
+        return float4(rgb * exposure, 1.0f);
     }
     
     float t = dir.y * 0.5f + 0.5f;
@@ -49,5 +56,5 @@ float4 PS(PSInput input) : SV_TARGET
         color = lerp(bottomColor.rgb, horizonColor.rgb, t * 2.0f);
     }
     
-    return float4(color, 1.0f);
+    return float4(toLinear(color), 1.0f);
 }
