@@ -6,6 +6,8 @@
 #include <FaluEngine/EngineExport.h>
 #include <FaluEngine/Prop.h>
 
+struct ID3D11ShaderResourceView;
+
 namespace FaluEngine {
     struct RGHandle;
 
@@ -84,6 +86,11 @@ namespace FaluEngine {
         void renderMeshes(class DX11Renderer* renderer,bool transparentPass = false);
         
         void renderSky(class DX11Renderer* renderer);
+        /// @brief 有効な空の描画設定を収集する
+        /// @param outSettings 
+        /// @param outSRV 
+        /// @return 
+        bool collectSky(struct SkySettingsCB& outSettings, struct ID3D11ShaderResourceView*& outSRV);
         void addPostProcessPass(class DX11Renderer* renderer, struct RGHandle sceneHDR, struct RGHandle sceneColor);
         void renderUI(class DX11Renderer* renderer);
         void updateUILayout(DX11Renderer* renderer);

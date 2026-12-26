@@ -324,18 +324,27 @@ void Scene::onRender(bool useOwnCamera) {
     const RGHandle sceneDepth = graph.importResource("SceneDepth", false);
     graph.markOutput(sceneColor);
 
+    const RGHandle environment = graph.importResource("Environment", true);
+
     const bool useHDR = renderer->preparePostProcess();
     const RGHandle sceneTarget = useHDR ? renderer->createSceneHDR() : sceneColor;
+
+    graph.addPass("EnvironmentBake", [this, renderer] {
+        SkySettingsCB settings;
+        ID3D11ShaderResourceView* srv = nullptr;
+        const bool hasSky = collectSky(settings, srv);
+        renderer->updateEnvironment(hasSky ? &settings : nullptr, srv);
+        }).write(environment);
 
     graph.addPass("Shadow", [this, renderer] {
         renderShadowPass(renderer, renderer->getView(), renderer->getProjection());
         }).write(shadowMap);
 
-    graph.addPass("Opaque", [this, renderer,sceneTarget,useHDR] { 
+    graph.addPass("Opaque", [this, renderer, sceneTarget, useHDR] {
         if (useHDR) renderer->beginHDRScene(sceneTarget);
-        renderMeshes(renderer, false); 
+        renderMeshes(renderer, false);
         })
-        .read(shadowMap)
+        .read(shadowMap).read(environment)
         .write(sceneTarget).write(sceneDepth);
 
     graph.addPass("Sky", [this, renderer] {
@@ -346,7 +355,7 @@ void Scene::onRender(bool useOwnCamera) {
         .write(sceneTarget);
 
     graph.addPass("Transparent", [this, renderer] {renderMeshes(renderer, true); })
-        .read(shadowMap).read(sceneDepth)
+        .read(shadowMap).read(sceneDepth).read(environment)
         .write(sceneTarget);
 
     if (useHDR) addPostProcessPass(renderer, sceneTarget, sceneColor);
@@ -793,9 +802,8 @@ void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
     renderer->drawRenderQueue(queue);
 }
 
-void Scene::renderSky(DX11Renderer* renderer)
+bool Scene::collectSky(SkySettingsCB& outSettings, ID3D11ShaderResourceView*& outSRV)
 {
-    FALU_RENDER_SCOPE(renderer, "Sky");
     auto skyView = m_registry.view<SkySphereComponent>();
     for (auto entity : skyView)
     {
@@ -806,31 +814,25 @@ void Scene::renderSky(DX11Renderer* renderer)
             sky.cachedTexture = AssetManager::get()
             .load<TextureAsset>(sky.texturePath);
 
-        SkySettingsCB settings;
-        settings.topColor = sky.topColor;
-        settings.bottomColor = sky.bottomColor;
-        settings.horizonColor = sky.horizonColor;
-        settings.useTexture = (!sky.texturePath.empty() &&
+        outSettings.topColor = sky.topColor;
+        outSettings.bottomColor = sky.bottomColor;
+        outSettings.horizonColor = sky.horizonColor;
+        outSettings.useTexture = (!sky.texturePath.empty() &&
             sky.cachedTexture) ? 1 : 0;
-        settings.exposure = sky.exposure;
-
-        renderer->drawSkySphere(
-            renderer->getView(), renderer->getProjection(),
-            settings,
-            settings.useTexture ? sky.cachedTexture->srv.Get() : nullptr);
-
-        if (!sky.environmentBaked)
-        {
-            renderer->generateEnvironmentMap(settings,
-                settings.useTexture ? sky.cachedTexture->srv.Get() : nullptr);
-            renderer->generateIrradianceMap();
-            renderer->generatePrefilterMap();
-            renderer->generateBRDFLUT();
-            sky.environmentBaked = true;
-        }
-
-        break;
+        outSettings.exposure = sky.exposure;
+        outSRV = outSettings.useTexture ? sky.cachedTexture->srv.Get() : nullptr;
+        return true;
     }
+    return false;
+}
+
+void Scene::renderSky(DX11Renderer* renderer)
+{
+    FALU_RENDER_SCOPE(renderer, "Sky");
+    SkySettingsCB settings;
+    ID3D11ShaderResourceView* srv = nullptr;
+    if (!collectSky(settings, srv)) return;
+    renderer->drawSkySphere(renderer->getView(), renderer->getProjection(), settings, srv);
 }
 
 void Scene::addPostProcessPass(DX11Renderer* renderer,RGHandle sceneHDR, RGHandle sceneColor)

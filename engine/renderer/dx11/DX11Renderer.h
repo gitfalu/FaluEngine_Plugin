@@ -11,6 +11,7 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi.h>
+#include <chrono>
 #include <wrl/client.h>
 #include <glm/glm.hpp>
 #include <string>
@@ -394,11 +395,10 @@ public:
     void setUILocalMousePos(const glm::vec2& pos) noexcept { m_uiLocalMousePos = pos; }
     [[nodiscard]] glm::vec2 getUILocalMousePos() const noexcept { return m_uiLocalMousePos; }
 
-    void generateEnvironmentMap(const SkySettingsCB& settings,
-        ID3D11ShaderResourceView* skySRV);
-    void generateIrradianceMap();
-    void generatePrefilterMap();
-    void generateBRDFLUT();
+    /// @brief 空の内容が前回のベイクから変わっている場合に再ベイクする
+    /// @param sky 
+    /// @param skySRV 
+    void updateEnvironment(const SkySettingsCB* sky, ID3D11ShaderResourceView* skySRV);
 
     [[nodiscard]] ID3D11ShaderResourceView* getEnvironmentMapSRV() const noexcept
     {
@@ -429,6 +429,31 @@ public:
     }
 
 private:
+    //====== IBL ======
+    struct EnvironmentState
+    {
+        bool hasSky = false;
+        int useTexture = 0;
+        float exposure = 1.0f;
+        glm::vec4 topColor = glm::vec4(0.0f);
+        glm::vec4 horizonColor = glm::vec4(0.0f);
+        glm::vec4 bottomColor = glm::vec4(0.0f);
+        ComPtr<ID3D11ShaderResourceView> skySRV;
+
+        [[nodiscard]] bool matches(const EnvironmentState& o) const noexcept
+        {
+            return hasSky == o.hasSky && useTexture == o.useTexture && exposure == o.exposure
+                && topColor == o.topColor && horizonColor == o.horizonColor
+                && bottomColor == o.bottomColor && skySRV.Get() == o.skySRV.Get();
+        }
+    };
+    void generateEnvironmentMap(const SkySettingsCB& settings,
+        ID3D11ShaderResourceView* skySRV);
+    void generateIrradianceMap();
+    void generatePrefilterMap();
+    void generateBRDFLUT();
+    void clearEnvironment();
+
     bool createDeviceAndSwapChain(HWND hwnd);
     void uploadMaterialCB(const MaterialCB& mat);
     void uploadTransformCB(const glm::mat4& world);
@@ -505,6 +530,13 @@ private:
     FrameAllocator m_frameAllocator;
     RenderGraph m_renderGraph;
     DX11TransientPool m_transientPool;
+
+    // EnvironmentMap
+    static constexpr std::chrono::milliseconds kMinBakeInterval{ 200 };
+    EnvironmentState m_environment;
+    std::chrono::steady_clock::time_point m_lastBakeTime{};
+    bool m_environmentValid = false;
+    bool m_brdfLutBaked = false;
 
     // EnvironmentMap
     std::unique_ptr<EnvironmentMap> m_environmentMap;

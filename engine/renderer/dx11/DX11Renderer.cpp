@@ -2556,6 +2556,82 @@ void DX11Renderer::endUIPass()
 
 //=================================
 
+void DX11Renderer::updateEnvironment(const SkySettingsCB* sky, ID3D11ShaderResourceView* skySRV)
+{
+    EnvironmentState next;
+    if (sky)
+    {
+        next.hasSky = true;
+        next.useTexture = sky->useTexture;
+
+        if (sky->useTexture)
+        {
+            next.exposure = sky->exposure;
+            next.skySRV = skySRV;
+        }
+        else
+        {
+            next.topColor = sky->topColor;
+            next.horizonColor = sky->horizonColor;
+            next.bottomColor = sky->bottomColor;
+        }
+    }
+
+    if (m_environmentValid && m_environment.matches(next)) return;
+    // 値をドラッグしている間の連続ベイクをおさえる
+    const auto now = std::chrono::steady_clock::now();
+    if (m_environmentValid && now - m_lastBakeTime < kMinBakeInterval) return;
+
+    FALU_PROFILE_SCOPE("IBLBake");
+    GPUScope gpuScope(m_gpuProfiler, m_context.Get(), "IBLBake");
+
+    if (!m_brdfLutBaked && m_brdfLutRTV)
+    {
+        generateBRDFLUT();
+        m_brdfLutBaked = true;
+    }
+
+    if (sky)
+    {
+        m_context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+        generateEnvironmentMap(*sky, next.skySRV.Get());
+        generateIrradianceMap();
+        generatePrefilterMap();
+    }
+    else
+    {
+        clearEnvironment(); // 前の空が残らないように
+    }
+
+    m_context->IASetInputLayout(m_inputLayout.Get());
+    m_context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
+    m_context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
+    m_context->VSSetConstantBuffers(0, 1, m_transformCB.GetAddressOf());
+    m_context->PSSetConstantBuffers(1, 1, m_materialCB.GetAddressOf());
+    m_context->PSSetConstantBuffers(2, 1, m_lightCB.GetAddressOf());
+    m_context->PSSetSamplers(0, 1, m_samplerState.GetAddressOf());
+    invalidateBindingCache();
+
+    m_environment = next;
+    m_environmentValid = true;
+    m_lastBakeTime = now;
+    LOG_TRACE("IBL baked (sky: {})", sky != nullptr);
+}
+
+void DX11Renderer::clearEnvironment()
+{
+    unbindPBRFrameResources();
+    const float black[4] = {};
+    for (EnvironmentMap* map : { m_environmentMap.get(),m_irradianceMap.get(),m_prefilterMap.get() })
+    {
+        if (!map) continue;
+        for (uint32_t mip = 0; mip < map->getMipLevels(); ++mip)
+            for (int face = 0; face < 6; ++face)
+                if (auto* rtv = map->getFaceRTV(face, mip))
+                    m_context->ClearRenderTargetView(rtv, black);
+    }
+}
+
 void DX11Renderer::generateEnvironmentMap(const SkySettingsCB& settings, ID3D11ShaderResourceView* skySRV)
 {
     unbindPBRFrameResources();
@@ -2622,8 +2698,6 @@ void DX11Renderer::generateEnvironmentMap(const SkySettingsCB& settings, ID3D11S
     }
 
     restoreMainRenderTarget();
-
-    LOG_INFO("EnvironmentMap generated from SkySphere");
 }
 
 void DX11Renderer::generateIrradianceMap()
@@ -2682,8 +2756,6 @@ void DX11Renderer::generateIrradianceMap()
     m_context->PSSetShaderResources(0, 1, &nullSRV);
 
     restoreMainRenderTarget();
-
-    LOG_INFO("IrradianceMap generated ({}x{} x6)", size, size);
 }
 
 void DX11Renderer::generatePrefilterMap()
@@ -2701,7 +2773,6 @@ void DX11Renderer::generatePrefilterMap()
         LOG_ERROR("PrefilterMap: environmentMap SRV is null");
         return;
     }
-    LOG_INFO("PrefilterMap: envSRV is valid, starting generation");
 
     m_context->IASetInputLayout(m_cubemapInputLayout.Get());
     m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -2809,7 +2880,6 @@ void DX11Renderer::generateBRDFLUT()
     m_boundPS = nullptr;
 
     restoreMainRenderTarget();
-    LOG_INFO("BRDFLUT generated (512x512)");
 }
 
 namespace
