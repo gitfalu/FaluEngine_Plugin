@@ -24,6 +24,7 @@
 #include "audio/AudioClip.h"
 #include "core/Profiler.h"
 #include "scene/PostProcessComponent.h"
+#include "scene/EnvironmentLightingComponent.h"
 
 #include <cmath>
 #include <limits>
@@ -683,6 +684,21 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
 
         glm::vec3 forward = lightForwardOf(m_registry, entity, lt);
         ld.direction = { forward.x,forward.y,forward.z,0.0f };
+    }
+
+    // 環境光の設定
+    for (auto e : m_registry.view<EnvironmentLightingComponent>())
+    {
+        const auto& env = m_registry.get<EnvironmentLightingComponent>(e);
+        if (!env.enabled) continue;
+
+        const glm::vec3 ambient = env.ambientColor.get() * env.ambientIntensity.get();
+        lightCB.ambientColor = glm::vec4(ambient, 1.0f);
+        lightCB.iblDiffuseIntensity = env.iblDiffuse;
+        lightCB.iblSpecularIntensity = env.iblSpecular;
+
+        if (!useOwnCamera) lightCB.lightingView = env.sceneViewMode;
+        break;
     }
 
     renderer->updateLights(lightCB);

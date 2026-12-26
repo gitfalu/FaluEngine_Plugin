@@ -23,6 +23,10 @@ cbuffer LightCB : register(b2)
     float3 cameraPos;
     float _pad1;
     float4 ambientColor;
+    float iblDiffuseIntensity;
+    float iblSpecularIntensity;
+    int lightingView;
+    float _pad2;
 };
 
 cbuffer ShadowSettingsCB : register(b3)
@@ -267,6 +271,7 @@ float4 PS(PSInput pin) : SV_TARGET
     float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo.rgb, metal);
     
     float3 Lo = float3(0, 0, 0);
+    float sunShadow = 1.0f; // デバッグ表示用パラメータ
     
     for (int i = 0; i < lightCount;++i)
     {
@@ -308,12 +313,16 @@ float4 PS(PSInput pin) : SV_TARGET
         float3 H = normalize(V + L);
         float NdotL = max(dot(N, L), 0.0f);
         if (NdotL <= 0.0f)
+        {
+            if(light.type == LIGHT_DIRECTIONAL)
+                sunShadow = 0.0f;
             continue;
+        }
         
         // Cook-Torrance BRDF
         float D = distributionGGX(N, H, rough);
         float G = geometrySmith(N, V, L, rough);
-        float F = fresnelSchlick(max(dot(H, V), 0.0f), F0);
+        float3 F = fresnelSchlick(max(dot(H, V), 0.0f), F0);
         
         float3 numerator = D * G * F;
         float denominator = 4.0f * max(dot(N, V), 0.0f) * NdotL + 0.0001f;
@@ -327,6 +336,8 @@ float4 PS(PSInput pin) : SV_TARGET
         float shadow = (light.type == LIGHT_DIRECTIONAL)
                 ? calcShadow(pin.worldPos, N, NdotL)
                 : 1.0f;
+        if(light.type == LIGHT_DIRECTIONAL)
+            sunShadow = min(sunShadow, shadow);
         
         Lo += (kD * albedo.rgb / PI + specular) * radiance * NdotL * shadow;
     }
@@ -348,8 +359,17 @@ float4 PS(PSInput pin) : SV_TARGET
     float3 specularIBL = prefilterdColor * (F_roughness * envBRDF.x + envBRDF.y);
     
     // ambient
-    float3 ambient = (diffuseIBL + specularIBL) * ao + ambientColor.rgb * albedo.rgb * ao;
+    float3 ibl = diffuseIBL * iblDiffuseIntensity + specularIBL * iblSpecularIntensity;
+    float3 ambient = (ibl + ambientColor.rgb * albedo.rgb) * ao;
     float3 color = ambient + Lo + emissive;
+    
+    if(lightingView == 1)
+        color = Lo;
+    else if(lightingView == 2)
+        color = ambient;
+    else if(lightingView == 3)
+        color = sunShadow.xxx;
+    
     // リニアHDRのまま出力を行う
     return float4(color, albedo.a);
 }

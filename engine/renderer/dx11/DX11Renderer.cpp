@@ -86,6 +86,30 @@ namespace
         return true;
     }
 
+    bool samplesAsLinear(ID3D11ShaderResourceView* srv)
+    {
+        D3D11_SHADER_RESOURCE_VIEW_DESC desc = {};
+        srv->GetDesc(&desc);
+        switch (desc.Format)
+        {
+        case DXGI_FORMAT_R32G32B32A32_FLOAT:
+        case DXGI_FORMAT_R32G32B32_FLOAT:
+        case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        case DXGI_FORMAT_R11G11B10_FLOAT:
+        case DXGI_FORMAT_BC6H_UF16:
+        case DXGI_FORMAT_BC6H_SF16:
+        case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
+        case DXGI_FORMAT_BC1_UNORM_SRGB:
+        case DXGI_FORMAT_BC3_UNORM_SRGB:
+        case DXGI_FORMAT_BC7_UNORM_SRGB:
+            return true;
+        default:
+            return false;
+        }
+    }
+
     /// @brief 文字を小文字に変換するヘルパー関数
     /// @param s 変換前の文字列
     /// @return 
@@ -2002,30 +2026,10 @@ void DX11Renderer::drawSkySphere(const glm::mat4& view, const glm::mat4& proj, c
 
     m_context->Map(m_skySettingsCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
     SkySettingsCB cbData = settings;
-    if (srv)
-    {
-        D3D11_SHADER_RESOURCE_VIEW_DESC desc = {};
-        srv->GetDesc(&desc);
-        switch (desc.Format)
-        {
-        case DXGI_FORMAT_R32G32B32A32_FLOAT:
-        case DXGI_FORMAT_R32G32B32_FLOAT:
-        case DXGI_FORMAT_R16G16B16A16_FLOAT:
-        case DXGI_FORMAT_R11G11B10_FLOAT:
-        case DXGI_FORMAT_BC6H_UF16:
-        case DXGI_FORMAT_BC6H_SF16:
-        case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
-        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
-        case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
-        case DXGI_FORMAT_BC1_UNORM_SRGB:
-        case DXGI_FORMAT_BC3_UNORM_SRGB:
-        case DXGI_FORMAT_BC7_UNORM_SRGB:
-            cbData.linearTexture = 1;
-            break;
-        default:
-            break;
-        }
-    }
+    
+    if (srv && samplesAsLinear(srv))
+        cbData.linearTexture = 1;
+
     memcpy(mapped.pData, &cbData, sizeof(SkySettingsCB));
     m_context->Unmap(m_skySettingsCB.Get(), 0);
 
@@ -2558,8 +2562,11 @@ void DX11Renderer::generateEnvironmentMap(const SkySettingsCB& settings, ID3D11S
     if (!m_environmentMap) return;
 
     D3D11_MAPPED_SUBRESOURCE mapped;
+    SkySettingsCB cbData = settings;
+    if (skySRV && samplesAsLinear(skySRV))
+        cbData.linearTexture = 1;
     m_context->Map(m_skySettingsCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-    memcpy(mapped.pData, &settings, sizeof(SkySettingsCB));
+    memcpy(mapped.pData, &cbData, sizeof(SkySettingsCB));
     m_context->Unmap(m_skySettingsCB.Get(), 0);
 
     m_context->IASetInputLayout(m_cubemapInputLayout.Get());

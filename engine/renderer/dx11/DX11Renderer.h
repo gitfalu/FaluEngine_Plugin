@@ -78,7 +78,11 @@ struct FALU_GRAPHICS_API LightCB {
     float _pad0[3];             // 
     glm::vec3 cameraPos = {};   // カメラの位置
     float _pad1;
-    glm::vec4 ambientColor = { 0.2f,0.2f,0.2f,1.0f }; // 環境色
+    glm::vec4 ambientColor = { 0.03f,0.03f,0.03f,1.0f }; // 環境色
+    float iblDiffuseIntensity = 1.0f;
+    float iblSpecularIntensity = 1.0f;
+    int lightingView = 0;
+    float _pad2 = 0.0f;
 };
 
 /// @brief トランスフォーム定数バッファ
