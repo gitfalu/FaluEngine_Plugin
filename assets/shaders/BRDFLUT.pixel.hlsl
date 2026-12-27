@@ -38,14 +38,16 @@ float3 importanceSampleGGX(float2 Xi,float3 N,float roughness)
     float3 right = normalize(cross(up, N));
     up = cross(N, right);
     
-    return normalize(right * H.x + up * H.y * H.z);
+    return normalize(right * H.x + up * H.y * + N * H.z);
 }
 
 float geometrySchlickGGX_IBL(float NdotV,float NdotL,float roughness)
 {
     float a = roughness;
     float k = (a * a) / 2.0f;
-    return NdotV / (NdotV * (1.0f - k) + k);
+    float gv = NdotV / (NdotV * (1.0f - k) + k);
+    float gl = NdotL / (NdotL * (1.0f - k) + k);
+    return gv * gl;
 }
 
 float2 integrateBRDF(float NdotV ,float roughness)
@@ -74,7 +76,7 @@ float2 integrateBRDF(float NdotV ,float roughness)
         if (NdotL > 0.0f)
         {
             float G = geometrySchlickGGX_IBL(NdotV, NdotL, roughness);
-            float G_Vis = (G * VdotH) / (NdotH * NdotH);
+            float G_Vis = (G * VdotH) / (NdotH * NdotV);
             float Fc = pow(1.0f - VdotH, 5.0f);
             
             A += (1.0f - Fc) * G_Vis;
