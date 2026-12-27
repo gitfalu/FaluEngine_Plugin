@@ -32,3 +32,6 @@ Makefile
 
 # ImGui ini
 imgui.ini
+
+#Editor local Settings
+editor_settings.json
