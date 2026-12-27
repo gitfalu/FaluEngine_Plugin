@@ -58,7 +58,7 @@ namespace FaluEngine
 				const glm::vec3& a = m.vertices[m.indices[i]].position;
 				const glm::vec3& b = m.vertices[m.indices[i + 1]].position;
 				const glm::vec3& c = m.vertices[m.indices[i + 2]].position;
-				if (glm::dot(glm::cross(b - a, c - a), glm::cross(b - a, c - a)) < 1e-4f) continue;
+				if (glm::dot(glm::cross(b - a, c - a), glm::cross(b - a, c - a)) < 1e-12f) continue;
 				kept.insert(kept.end(), m.indices.begin() + i, m.indices.begin() + i + 3);
 			}
 			m.indices.swap(kept);
@@ -142,7 +142,7 @@ namespace FaluEngine
 				v.uv = { 0.5f + std::cos(a) * 0.5f,0.5f + std::sin(a) * 0.5f };
 				m.vertices.push_back(v);
 			}
-			for (int s = 0; s <= segments; ++s)
+			for (int s = 0; s < segments; ++s)
 			{
 				const uint32_t idx[3] = { center,center + 1 + s,center + 2 + s };
 				m.indices.insert(m.indices.end(), idx, idx + 3);
@@ -195,6 +195,12 @@ namespace FaluEngine
 				const float phi = (static_cast<float>(i) / capRings) * (kPi * 0.5f);
 				const float y = halfCylinder + std::cos(phi) * radius;
 				r.push_back({ std::sin(phi) * radius, y, {std::sin(phi),std::cos(phi)},vOf(y) });
+			}
+			for (int i = 0; i <= capRings; ++i)
+			{
+				const float phi = (1.0f + static_cast<float>(i) / capRings) * (kPi * 0.5f);
+				const float y = -halfCylinder + std::cos(phi) * radius;
+				r.push_back({ std::sin(phi) * radius, y,{std::sin(phi),std::cos(phi)},vOf(y) });
 			}
 
 			addRingStrip(m, r, segments);

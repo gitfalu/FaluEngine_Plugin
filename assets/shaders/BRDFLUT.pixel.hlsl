@@ -38,7 +38,7 @@ float3 importanceSampleGGX(float2 Xi,float3 N,float roughness)
     float3 right = normalize(cross(up, N));
     up = cross(N, right);
     
-    return normalize(right * H.x + up * H.y * + N * H.z);
+    return normalize(right * H.x + up * H.y + N * H.z);
 }
 
 float geometrySchlickGGX_IBL(float NdotV,float NdotL,float roughness)
