@@ -27,6 +27,7 @@ public:
 
     void setResizeCallback(ResizeCallback cb) override { m_onResize = std::move(cb); }
     void setCloseCallback(CloseCallback  cb)  override { m_onClose  = std::move(cb); }
+    void setCloseRequestHandler(CloseRequestHandler h) override { m_onCloseRequest = std::move(h); }
 
     [[nodiscard]] void*    getNativeHandle() const noexcept override { return m_hwnd; }
     [[nodiscard]] uint32_t getWidth()  const noexcept override { return m_width; }
@@ -46,6 +47,7 @@ private:
 
     ResizeCallback m_onResize;
     CloseCallback  m_onClose;
+    CloseRequestHandler m_onCloseRequest;
 };
 
 } // namespace FaluEngine

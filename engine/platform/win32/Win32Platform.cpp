@@ -208,6 +208,10 @@ LRESULT CALLBACK Win32Window::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         InputManager::get().onMouseScroll(
             static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA);
         return 0;
+    case WM_CLOSE:
+        if (self && self->m_onCloseRequest && !self->m_onCloseRequest())
+            return 0;
+        break;
     case WM_DESTROY:
         if (self && self->m_onClose) self->m_onClose();
         PostQuitMessage(0);

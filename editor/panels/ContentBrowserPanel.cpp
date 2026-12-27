@@ -429,10 +429,7 @@ namespace Editor{
 					navigateTo(entry.path);
 				else if (entry.type == AssetType::Scene)
 				{
-					const std::string assetPath =
-						FaluEngine::PathResolver::toAssetPath(entry.path);
-					FaluEngine::SceneManager::get().loadSceneFromFile(assetPath);
-					sceneChanged = true;
+					m_openSceneRequest = FaluEngine::PathResolver::toAssetPath(entry.path);
 				}
 				else if (entry.type == AssetType::Prefab)
 				{
@@ -480,9 +477,7 @@ namespace Editor{
 						navigateTo(entry.path);
 					else if (entry.type == AssetType::Scene)
 					{
-						const std::string assetPath = FaluEngine::PathResolver::toAssetPath(entry.path);
-						FaluEngine::SceneManager::get().loadSceneFromFile(assetPath);
-						sceneChanged = true;
+						m_openSceneRequest = FaluEngine::PathResolver::toAssetPath(entry.path);
 					}
 					else if (entry.type == AssetType::Prefab)
 					{

@@ -67,6 +67,8 @@ bool Application::initWindow() {
         m_running = false;
     });
 
+    m_window->setCloseRequestHandler([this]() { return onCloseRequested(); });
+
     m_window->setResizeCallback([this](uint32_t w, uint32_t h) {
         if (m_renderer) m_renderer->onResize(w, h);
         EventBus::get().publish(WindowResizeEvent{ w,h });

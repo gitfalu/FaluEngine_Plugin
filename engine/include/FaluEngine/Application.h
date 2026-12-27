@@ -44,6 +44,9 @@ public:
     virtual void onUpdate(float deltaTime) { (void)deltaTime; }
     virtual void onRender()                {}
     virtual void onShutdown()              {}
+    /// @brief ウィンドウを閉じる操作を受けたときの返答
+    /// @return 
+    virtual bool onCloseRequested() { return true; }
 
     [[nodiscard]] const AppConfig& getConfig() const noexcept { return m_config; }
     [[nodiscard]] IRenderer* getRenderer() const noexcept { return m_renderer.get(); }

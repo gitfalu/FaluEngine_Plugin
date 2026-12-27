@@ -37,6 +37,7 @@
 #include "panels/ProfilerPanel.h"
 #include "core/Profiler.h"
 #include "EditorSettings.h"
+#include "SceneDocument.h"
 #include "EditorLocalization.h"
 #include "platform/Window.h"
 #include "plugin/PluginManager.h"
@@ -135,23 +136,25 @@ public:
             std::filesystem::path(
                 FaluEngine::PathResolver::getAssetRoot() / "scenes"));
 
+        m_document.init({
+            [this]() { m_hierarchy.clearSelected(); },
+            [this]() {
+                m_scrubbing = false;
+                if (auto* s = getSceneManager().getActive())
+                    FaluEngine::EditorStateManager::get().stop(*s);
+            },
+            [this]() { quit(); }
+            });
+
         auto names = getSceneManager().getSceneNames();
         if (names.empty()) {
             getSceneManager().registerScene<EditorScene>("EditorScene");
-            m_requestSave = true;
-            saveCurrentScene();
             getSceneManager().switchTo("EditorScene");
+            m_document.save();
         }
         else
         {
-            getSceneManager().switchTo(names[0]);
-
-            std::string path = getSceneManager().getScenePath(names[0]);
-            if (!path.empty()) {
-                FaluEngine::SceneSerializer serializer(
-                    *getSceneManager().getActive());
-                serializer.deserialize(path);
-            }
+            m_document.openByName(names[0]);
         }
 
         getSceneManager().setUpdateGate([]() {
@@ -366,12 +369,10 @@ public:
                     FaluEngine::HotReloadManager::get().requestRebuild();
                 }
 
-                if (ImGui::MenuItem(TR("New")))
+                if (ImGui::MenuItem(TR("New"),nullptr,false,
+                    FaluEngine::EditorStateManager::get().isEditing()))
                 {
-                    if (getSceneManager().isDirty())
-                        m_openUnsavedWarningPopup = true;
-                    else
-                        m_openNewScenePopup = true;
+                    m_document.requestNewScene();
                 }
 
                 ImGui::Separator();
@@ -394,31 +395,25 @@ public:
                 }
 
                 ImGui::Separator();
-                if (ImGui::MenuItem(TR("Exit"))) quit();
+                if (ImGui::MenuItem(TR("Exit"))) m_document.requestExit();
                 ImGui::EndMenu();
             }
 
             if (ImGui::BeginMenu(TR("Scene"))) {
                 if (ImGui::MenuItem(TR("Create Entity")) && scene)
+                {
                     scene->createEntity("New Entity");
+                    getSceneManager().markDirty();
+                }
 
                 ImGui::Separator();
                 ImGui::TextDisabled(TR("Switch Scene"));
 
                 for (auto& name : getSceneManager().getSceneNames()) {
                     bool isActive = scene && scene->getName() == name;
-                    if (ImGui::MenuItem(name.c_str(), nullptr, isActive,!isActive)) {
-                        m_hierarchy.clearSelected();
-                        getSceneManager().switchTo(name);
-
-                        std::string path = getSceneManager().getScenePath(name);
-                        if (!path.empty())
-                        {
-                            FaluEngine::SceneSerializer serializer(
-                                *getSceneManager().getActive());
-                            serializer.deserialize(path);
-                        }
-                    }
+                    const bool canSwitch = !isActive && FaluEngine::EditorStateManager::get().isEditing();
+                    if (ImGui::MenuItem(name.c_str(), nullptr, isActive, canSwitch))
+                        m_document.requestOpenByName(name);
                 }
                 ImGui::EndMenu();
             }
@@ -609,44 +604,6 @@ public:
 
             ImGui::EndMainMenuBar();
         }
-        
-
-        if (m_openNewScenePopup)
-        {
-            ImGui::OpenPopup("NewSceneName");
-            {
-                m_openNewScenePopup = false;
-            }
-        }
-
-        if (ImGui::BeginPopup("NewSceneName"))
-        {
-            static char nameBuf[128] = "NewScene";
-            ImGui::InputText(TR("Scene Name"), nameBuf, sizeof(nameBuf));
-            if (ImGui::Button(TR("Create")))
-            {
-                m_hierarchy.clearSelected();
-                getSceneManager().createNewScene(nameBuf);
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button(TR("Cancel")))
-                ImGui::CloseCurrentPopup();
-            ImGui::EndPopup();
-        }
-
-        if (m_openUnsavedWarningPopup) { ImGui::OpenPopup(TR("Unsaved Changes")); m_openUnsavedWarningPopup = false; }
-        if (ImGui::BeginPopupModal(TR("Unsaved Changes"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-        {
-            ImGui::Text(TR("You have unsaved changes. Continue without saving?"));
-            if (ImGui::Button(TR("Save & Continue"))) { saveCurrentScene(); m_openNewScenePopup = true; ImGui::CloseCurrentPopup(); }
-            ImGui::SameLine();
-            if (ImGui::Button(TR("Discard"))) { m_openNewScenePopup = true; ImGui::CloseCurrentPopup(); }
-            ImGui::SameLine();
-            if (ImGui::Button(TR("Cancel"))) { ImGui::CloseCurrentPopup(); }
-            ImGui::EndPopup();
-        }
-
 
         ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -789,6 +746,8 @@ public:
         
         if (m_contentBrowser.draw(scene, m_hierarchy.getSelected()))
             m_hierarchy.clearSelected();
+        if (auto req = m_contentBrowser.takeOpenSceneRequest(); !req.empty())
+            m_document.requestOpenFile(req);
 
         m_llmDebugPanel.draw(
             m_replayRecorder.get(),
@@ -834,8 +793,22 @@ public:
 
         m_profilerPanel.draw(&m_showProfiler);
 
-        saveCurrentScene();
+        if (m_requestSave)
+        {
+            m_requestSave = false;
+            m_document.save();
+        }
+        m_document.update();
     }
+    bool onCloseRequested() override 
+    {
+        HWND hwnd = static_cast<HWND>(m_window->getNativeHandle());
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+
+        m_document.requestExit();
+        return false;
+    }
+
     void onShutdown() override 
     {
         FaluEngine::HotReloadManager::get().shutdown();
@@ -846,31 +819,6 @@ public:
 
 private:
     std::wstring m_lastWindowTitle;
-
-    void saveCurrentScene()
-    {
-        if (!m_requestSave) return;
-
-        auto* scene = getSceneManager().getActive();
-        if (scene) {
-            FaluEngine::SceneSerializer serializer(*scene);
-            std::string savePath = getSceneManager().getScenePath(scene->getName());
-            if (savePath.empty())
-            {
-                savePath = 
-                    "assets/scenes/" + scene->getName() + ".scene";
-                getSceneManager().setScenePath(scene->getName(), savePath);
-            }
-            if (serializer.serialize(savePath))
-            {
-                FALU_ENGINE_LOG_INFO("Scene saved: {}", savePath);
-                getSceneManager().clearDirty();
-                m_requestSave = false;
-            }
-
-        }
-    }
-
 
 private:
     float m_fps = 0.0f;
@@ -888,11 +836,10 @@ private:
     Editor::UILayoutPanel m_uiLayoutPanel;
     Editor::FocusAnalysisPanel m_focusPanel;
     Editor::ProfilerPanel m_profilerPanel;
+    Editor::SceneDocument m_document;
     bool m_showProfiler = true;
     FaluEngine::Camera m_editorCamera;
 
-    bool m_openNewScenePopup = false;
-    bool m_openUnsavedWarningPopup = false;
     bool m_requestSave = false;
     bool m_frameForward = false;
 

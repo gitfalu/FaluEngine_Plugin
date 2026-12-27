@@ -80,19 +80,45 @@ namespace FaluEngine
 	
 	bool SceneSerializer::serialize(const std::string& path) const
 	{
-		const json root = buildJson();
-
-		auto fullPath = PathResolver::resolve(path);
-		std::filesystem::create_directories(
-			fullPath.parent_path());
-
-		std::ofstream file(fullPath);
-		if (!file.is_open()) {
-			LOG_ERROR("SceneSerailizer: failed to open '{}' for writting", path);
+		// ファイルを開く前に文字列化する
+		json root;
+		std::string text;
+		try
+		{
+			root = buildJson();
+			text = root.dump(4);
+		}
+		catch (const json::exception& e)
+		{
+			LOG_ERROR("SceneSerializer: failed to serialize '{}': {}", path, e.what());
 			return false;
 		}
 
-		file << root.dump(4);
+		const auto fullPath = PathResolver::resolve(path);
+		std::error_code ec;
+		std::filesystem::create_directories(fullPath.parent_path(), ec);
+
+		auto tempPath = fullPath;
+		tempPath += ".tmp";
+		std::ofstream file(tempPath);
+		if (!file.is_open())
+		{
+			LOG_ERROR("SceneSerializer: failed to open '{}' for writing", path);
+			return false;
+		}
+
+		file << text;
+		file.close();
+
+		if (!file.fail())
+			std::filesystem::rename(tempPath, fullPath, ec);
+		if (file.fail() || ec)
+		{
+			LOG_ERROR("SceneSerializer: failed to write '{}'", path);
+			std::filesystem::remove(tempPath, ec);
+			return false;
+		}
+		
 		LOG_INFO("SceneSerializer: saved '{}' ({} entities)", path, root["entities"].size());
 
 		return true;

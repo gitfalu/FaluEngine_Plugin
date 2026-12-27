@@ -64,6 +64,9 @@ namespace Editor {
 		/// @return 
 		[[nodiscard]] std::string takeSpriteEditorRequest() { return std::move(std::exchange(m_openSpriteRequest, {})); }
 
+		/// @brief ダブルクリックによって選択された.sceneファイルのパスチェックを行う、ミスすればからのパスを取得
+		/// @return パスチェックは呼び出し元に委託するためアセットのフルパスかからのパス
+		[[nodiscard]] std::string takeOpenSceneRequest() { return std::exchange(m_openSceneRequest, {}); }
 	private:
 		//= 左ペイン：フォルダツリー
 		void drawFolderTree(const std::filesystem::path& path);
@@ -124,5 +127,6 @@ namespace Editor {
 		char m_newAssetName[128] = {};
 		std::string m_assetError;
 		std::string m_openSpriteRequest;
+		std::string m_openSceneRequest;
 	};
 }

@@ -24,6 +24,7 @@ add_library(FaluEditorModule SHARED
     panels/SpriteEditorPanel.cpp
     panels/UILayoutPanel.cpp
     EditorSettings.cpp
+    SceneDocument.cpp
     EditorLocalization.cpp
 )
 
