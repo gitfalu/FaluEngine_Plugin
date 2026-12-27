@@ -750,7 +750,7 @@ void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
         if (mat)
         {
             if (!mat->albedoMapPath.empty() && !mat->cachedAlbedoMap)
-                mat->cachedAlbedoMap = AssetManager::get().load<TextureAsset>(mat->albedoMapPath);
+                mat->cachedAlbedoMap = AssetManager::get().load<ColorTextureAsset>(mat->albedoMapPath);
             if (!mat->metallicMapPath.empty() && !mat->cachedMetallicMap)
                 mat->cachedMetallicMap = AssetManager::get().load<TextureAsset>(mat->metallicMapPath);
             if (!mat->normalMapPath.empty() && !mat->cachedNormalMap)
@@ -758,7 +758,7 @@ void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
             if (!mat->aoMapPath.empty() && !mat->cachedAOMap)
                 mat->cachedAOMap = AssetManager::get().load<TextureAsset>(mat->aoMapPath);
             if (!mat->emissiveMapPath.empty() && !mat->cachedEmissiveMap)
-                mat->cachedEmissiveMap = AssetManager::get().load<TextureAsset>(mat->emissiveMapPath);
+                mat->cachedEmissiveMap = AssetManager::get().load<ColorTextureAsset>(mat->emissiveMapPath);
 
             if (!mat->vertexShaderPath.empty() && !mat->pixelShaderPath.empty() &&
                 !mat->cachedShader)

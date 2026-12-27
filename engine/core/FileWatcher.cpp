@@ -1,7 +1,7 @@
 #include "FileWatcher.h"
 #include "core/PathResolver.h"
 
-void FileWatcher::watch(const std::string& path, std::function<void()> onChanged)
+void FileWatcher::watch(const std::string& path, std::function<void()> onChanged,const std::string& tag)
 {
 	auto fullPath = FaluEngine::PathResolver::resolve(path);
 
@@ -9,7 +9,7 @@ void FileWatcher::watch(const std::string& path, std::function<void()> onChanged
 	const auto ts = std::filesystem::last_write_time(fullPath, ec);
 	if (ec) return;
 	
-	m_watched[path] = { path,fullPath,ts,std::move(onChanged) };
+	m_watched[path + tag] = { path,fullPath,ts,std::move(onChanged) };
 }
 
 void FileWatcher::poll()

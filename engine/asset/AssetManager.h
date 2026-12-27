@@ -102,7 +102,7 @@ private:
             reloaded->path = it->second->path;
             reloaded->loaded = true;
             *std::static_pointer_cast<T>(it->second) = *std::static_pointer_cast<T>(reloaded);
-            });
+            }, typeid(T).name());
     }
 
 private:

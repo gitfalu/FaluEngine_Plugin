@@ -15,7 +15,7 @@ public:
 	/// @brief 監視対象パスと、変更検知時のコールバックを登録
 	/// @param path 
 	/// @param onChanged 
-	void watch(const std::string& path, std::function<void()> onChanged);
+	void watch(const std::string& path, std::function<void()> onChanged, const std::string& tag = {});
 
 	/// @brief 毎フレーム更新
 	void poll();

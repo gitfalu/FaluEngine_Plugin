@@ -42,12 +42,12 @@ namespace FaluEngine {
             sd.Format = unorm;
             if (FAILED(device->CreateShaderResourceView(tex.Get(), &sd, &out.srv))) return false;
             sd.Format = srgb;
-            return SUCCEEDED(device->CreateShaderResourceView(tex.Get(), &sd, &out.srgbSrv));
+            return SUCCEEDED(device->CreateShaderResourceView(tex.Get(), &sd, out.srv.GetAddressOf()));
         }
     }
 
 std::shared_ptr<TextureAsset> loadTexture(const std::string& path, ID3D11Device* device,
-    ID3D11DeviceContext* context) {
+    ID3D11DeviceContext* context,TextureColorSpace space) {
     const auto fullPath = FaluEngine::PathResolver::resolve(path);
     if (!std::filesystem::exists(fullPath))
     {
@@ -87,55 +87,60 @@ std::shared_ptr<TextureAsset> loadTexture(const std::string& path, ID3D11Device*
         }
     }
 
+
+    const bool isColor = space == TextureColorSpace::Color;
+
+    if (isColor && ext != ".dds" && ext != ".hdr"
+        && image.GetMetadata().format != DXGI_FORMAT_R8G8B8A8_UNORM)
+    {
+        DirectX::ScratchImage converted;
+        hr = DirectX::Convert(*image.GetImage(0, 0, 0), DXGI_FORMAT_R8G8B8A8_UNORM,
+            DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted);
+        if (FAILED(hr))
+        {
+            LOG_ERROR("TextureLoader: Convert failed '{}'", path);
+            return nullptr;
+        }
+        image = std::move(converted);
+    }
+
     if (ext != ".dds")
     {
+        const auto filter = (isColor && ext != ".hdr")
+            ? DirectX::TEX_FILTER_SRGB : DirectX::TEX_FILTER_DEFAULT;
+
         DirectX::ScratchImage mipChain;
-        DirectX::GenerateMipMaps(*image.GetImage(0, 0, 0),
-            DirectX::TEX_FILTER_DEFAULT,0,mipChain);
-        image = std::move(mipChain);
+
+        if (SUCCEEDED(DirectX::GenerateMipMaps(*image.GetImage(0, 0, 0), filter, 0, mipChain)))
+            image = std::move(mipChain);
     }
 
     const auto& meta = image.GetMetadata();
-    const DXGI_FORMAT typeless = DirectX::MakeTypeless(meta.format);
-    const DXGI_FORMAT unorm = DirectX::MakeTypelessUNORM(typeless);
-    const DXGI_FORMAT srgb = DirectX::MakeSRGB(unorm);
-    const bool dualView = DirectX::IsSRGB(srgb)
-        && meta.dimension == DirectX::TEX_DIMENSION_TEXTURE2D && meta.arraySize == 1;
 
     auto asset = std::make_shared<TextureAsset>();
     asset->width = static_cast<uint32_t>(meta.width);
     asset->height = static_cast<uint32_t>(meta.height);
     asset->mipLevels = static_cast<uint32_t>(meta.mipLevels);
 
-    if (dualView)
+    Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+
+    hr = DirectX::CreateTextureEx(
+        device, image.GetImages(), image.GetImageCount(), meta,
+        D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0,
+        isColor ? DirectX::CREATETEX_FORCE_SRGB : DirectX::CREATETEX_DEFAULT, &resource
+    );
+
+    if (FAILED(hr))
     {
-        if (!createDualViewTexture(device, image, typeless, unorm, srgb, *asset))
-        {
-            LOG_ERROR("TextureLoader: CreateTexture failed '{}'", path);
-            return nullptr;
-        }
+        LOG_ERROR("TextureLoader: CreateTexture failed '{}'", path);
+        return nullptr;
     }
-    else
+
+    hr = device->CreateShaderResourceView(resource.Get(), nullptr, &asset->srv);
+    if (FAILED(hr))
     {
-        Microsoft::WRL::ComPtr<ID3D11Resource> resource;
-
-        hr = DirectX::CreateTextureEx(
-            device, image.GetImages(), image.GetImageCount(), meta,
-            D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0,
-            DirectX::CREATETEX_DEFAULT, &resource
-        );
-        if (FAILED(hr))
-        {
-            LOG_ERROR("TextureLoader: CreateTexture failed '{}'", path);
-            return nullptr;
-        }
-
-        hr = device->CreateShaderResourceView(resource.Get(), nullptr, &asset->srv);
-        if (FAILED(hr))
-        {
-            LOG_ERROR("TextureLoader: CreateSRV failed '{}'", path);
-            return nullptr;
-        }
+        LOG_ERROR("TextureLoader: CreateSRV failed '{}'", path);
+        return nullptr;
     }
 
     LOG_INFO("TextureLoader: loaded '{}' ({}*{}, {} mips)",
@@ -151,6 +156,15 @@ void registerTextureLoader(ID3D11Device* device, ID3D11DeviceContext* context)
             return loadTexture(path,device, context);
         }
     );
+
+    AssetManager::get().registerLoader<ColorTextureAsset>(
+        [device, context](const std::string& path) -> std::shared_ptr<ColorTextureAsset> {
+            auto loaded = loadTexture(path, device, context, TextureColorSpace::Color);
+            if (!loaded) return nullptr;
+            auto color = std::make_shared<ColorTextureAsset>();
+            static_cast<TextureAsset&>(*color) = *loaded;
+            return color;
+        });
 }
 
 } // namespace FaluEngine
