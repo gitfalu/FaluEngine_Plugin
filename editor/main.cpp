@@ -338,6 +338,10 @@ public:
             if (input.isKeyPressed(FaluEngine::Key::R)) m_sceneView.setMode(Editor::GizmoMode::Scale);
         }
     }
+
+    /// @brief SceneView/GameViewが専用の描画先へ描くため、バックバッファには描かない
+    void onRenderScene() override {}
+
     void onRender() override 
     {
         // コンテキストが不整合にならないように毎フレーム現在のコンテキストを設定
@@ -345,7 +349,6 @@ public:
 
         auto* renderer = static_cast<FaluEngine::DX11Renderer*>(getRenderer());
         auto* scene = getSceneManager().getActive();
-
 
         std::wstring title = FaluEngine::PathResolver::toWide("FaluEngine Editor");
         if (scene)

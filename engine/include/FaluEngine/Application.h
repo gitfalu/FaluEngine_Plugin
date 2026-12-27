@@ -42,6 +42,8 @@ public:
     // ── オーバーライドするフック ──────────────────────────────
     virtual void onInit()                  {}
     virtual void onUpdate(float deltaTime) { (void)deltaTime; }
+    /// @brief バックバッファへのシーン描画
+    virtual void onRenderScene();
     virtual void onRender()                {}
     virtual void onShutdown()              {}
     /// @brief ウィンドウを閉じる操作を受けたときの返答

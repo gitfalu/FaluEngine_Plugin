@@ -194,7 +194,7 @@ int Application::run() {
         }
         {
             FALU_PROFILE_SCOPE("Scene.Render");
-            SceneManager::get().onRender();
+            onRenderScene();
         }
         {
             FALU_PROFILE_SCOPE("App.onRender");
@@ -226,6 +226,11 @@ int Application::run() {
 
     LOG_INFO("FaluEngine shutdown");
     return 0;
+}
+
+void Application::onRenderScene()
+{
+    SceneManager::get().onRender();
 }
 
 EventBus& Application::getEventBus() noexcept
