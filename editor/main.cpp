@@ -312,8 +312,8 @@ public:
             m_hierarchy.getSelected() != entt::null)
         {
             auto* scene = getSceneManager().getActive();
-            if (scene && scene->registry()
-                .all_of<FaluEngine::TransformComponent>(
+            if (scene && scene->registry().valid(m_hierarchy.getSelected()) &&
+                scene->registry().all_of<FaluEngine::TransformComponent>(
                     m_hierarchy.getSelected())) {
                 auto& t = scene->registry().get<FaluEngine::TransformComponent>(
                     m_hierarchy.getSelected());

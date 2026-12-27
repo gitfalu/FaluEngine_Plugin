@@ -21,6 +21,9 @@ namespace Editor
 			ImGui::End();
 			return;
 		}
+		// 別の場所で破棄されたEntityの選択を外し参照を行わないようにする
+		if (m_selected != entt::null && !scene->registry().valid(m_selected))
+			m_selected = entt::null;
 
 		ImGui::TextColored({ 0.4f,0.8f,1.0f,1.0f }, "%s", scene->getName().c_str());
 		ImGui::Separator();
@@ -118,15 +121,52 @@ namespace Editor
 			}
 			ImGui::EndDragDropTarget();
 		}
-		// ツリーの描画が終わってからPrefab操作を実行
+		// ツリーの描画が終わってから構造変更とPrefab操作をじっっこう
+		applyPendingEdit(*scene);
 		if (m_pendingPrefab.kind != PrefabActions::Kind::None)
 		{
 			const PrefabActions::Request req = std::move(m_pendingPrefab);
 			m_pendingPrefab = {};
 			m_selected = PrefabActions::execute(*scene, req, m_selected);
 		}
+		// 削除やRevertで選択中のEntityが消えた場合に同じフレームのInspectorに参照を渡さないようにする
+		if (m_selected != entt::null && !scene->registry().valid(m_selected))
+			m_selected = entt::null;
 
 		ImGui::End();
+	}
+
+	void HierarchyPanel::applyPendingEdit(FaluEngine::Scene& scene)
+	{
+		const EditRequest req = m_pendingEdit;
+		m_pendingEdit = {};
+
+		if (req.kind == EditKind::None || !scene.registry().valid(req.target)) return;
+
+		FaluEngine::Entity target(req.target, &scene);
+		switch (req.kind)
+		{
+		case EditKind::CreateChild:
+		{
+			auto child = scene.createEntity("New Entity");
+			child.setParent(target);
+			break;
+		}
+		case EditKind::Unparent:
+			target.removeParent();
+			break;
+		case EditKind::SetParent:
+			if (!scene.registry().valid(req.parent) || req.parent == req.target ||
+				isDescendantOf(&scene, req.target, req.parent)) return;
+			target.setParent(FaluEngine::Entity(req.parent, &scene));
+			break;
+		case EditKind::Delete:
+			scene.destroyEntity(target);
+			break;
+		default:
+			break;
+		}
+		FaluEngine::SceneManager::get().markDirty();
 	}
 
 	void HierarchyPanel::drawEntityNode(FaluEngine::Scene* scene, entt::entity entity)
@@ -174,14 +214,7 @@ namespace Editor
 			{
 				entt::entity dragged = *static_cast<const entt::entity*>(payload->Data);
 
-				// 自分自身は無視
-				if (dragged != entity && !isDescendantOf(scene,dragged,entity))
-				{
-					FaluEngine::Entity child(dragged, scene);
-					FaluEngine::Entity parent(entity, scene);
-					child.setParent(parent);
-					FaluEngine::SceneManager::get().markDirty();
-				}
+				m_pendingEdit = { EditKind::SetParent,dragged,entity };
 			}
 			// ContentBrowserからPrefabをドロップすると、このEntityの子として生成する
 			if (const ImGuiPayload* assetPayload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
@@ -199,19 +232,13 @@ namespace Editor
 		if (ImGui::BeginPopupContextItem())
 		{
 			if (ImGui::MenuItem(TR("Create Child Entity")))
-			{
-				auto child = scene->createEntity("New Entity");
-				child.setParent(FaluEngine::Entity(entity, scene));
-			}
+				m_pendingEdit = { EditKind::CreateChild,entity,entt::null };
 
 			FaluEngine::Entity e(entity, scene);
 			if (e.hasParent())
 			{
 				if (ImGui::MenuItem(TR("Unparent")))
-				{
-					e.removeParent();
-					FaluEngine::SceneManager::get().markDirty();
-				}
+					m_pendingEdit = { EditKind::Unparent,entity,entt::null };
 			}
 
 			//=== Prefab ======
@@ -232,12 +259,8 @@ namespace Editor
 
 			ImGui::Separator();
 			if (ImGui::MenuItem(TR("Delete Entity")))
-			{
-				FaluEngine::Entity e(entity, scene);
-				scene->destroyEntity(e);
-				FaluEngine::SceneManager::get().markDirty();
-				if (m_selected == entity) m_selected = entt::null;
-			}
+				m_pendingEdit = { EditKind::Delete,entity,entt::null };
+			
 			ImGui::EndPopup();
 		}
 
