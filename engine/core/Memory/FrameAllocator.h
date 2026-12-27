@@ -6,6 +6,7 @@
  * \date   December 2026
  *********************************************************************/
 #pragma once
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -31,6 +32,7 @@ namespace FaluEngine
 		/// @return 
 		[[nodiscard]] inline void* allocate(std::size_t bytes, std::size_t align = alignof(std::max_align_t))
 		{
+			assert(align != 0 && (align & (align - 1)) == 0 && "align は２のべき乗であること");
 			if (bytes == 0) bytes = 1;
 			for (; m_current < m_chunks.size(); ++m_current)
 			{
@@ -125,7 +127,7 @@ namespace FaluEngine
 		inline static void* tryAlloc(Chunk& c, std::size_t bytes, std::size_t align) noexcept
 		{
 			const auto base = reinterpret_cast<std::uintptr_t>(c.data) + c.used;
-			const auto aligned = (base + (align - 1)) & -static_cast<std::uintptr_t>(align - 1);
+			const auto aligned = (base + (align - 1)) & ~static_cast<std::uintptr_t>(align - 1);
 			const std::size_t newUsed = c.used + static_cast<std::size_t>(aligned - base) + bytes;
 			if (newUsed > c.size) return nullptr;
 			c.used = newUsed;
