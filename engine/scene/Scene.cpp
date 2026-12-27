@@ -665,10 +665,10 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
             auto& cam = camView.get<CameraComponent>(entity);
             if (!cam.isPrimary) continue;
             auto& t = camView.get<TransformComponent>(entity);
-
-            float aspect =
-                static_cast<float>(renderer->getWidth()) /
-                static_cast<float>(renderer->getHeight());
+            // ウィンドウではなく描画先の比率を使用する
+            const float aspect =
+                static_cast<float>(renderer->getActiveWidth()) /
+                static_cast<float>(renderer->getActiveHeight());
 
             // カメラの情報に座標などの情報を更新,ワールド空間のトランスフォームを仕様
             {
