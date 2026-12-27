@@ -52,6 +52,7 @@ namespace Editor
 			{ "Cancel", "キャンセル", nullptr },
 			{ "Canvas Component", "キャンバスコンポーネント", nullptr },
 			{ "Cast Shadow", "影を落とす", nullptr },
+			{ "Shadow is cast by '%s' (highest Intensity wins)", "影は「%s」が落としています(強度が最大のライトを使用)", nullptr },
 			{ "Category (Tag)", "カテゴリ(タグ)", nullptr },
 			{ "Claude API Key", "Claude APIキー", nullptr },
 			{ "Clip Path", "クリップパス", nullptr },

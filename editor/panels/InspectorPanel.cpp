@@ -690,6 +690,19 @@ namespace Editor
 			ImGui::Checkbox(TR("Cast Shadow"), &lc.castShadow);
 			if (lc.castShadow)
 			{
+				if (lc.type == FaluEngine::LightType::Directional && lc.enable)
+				{
+					const entt::entity shadowLight = scene->findShadowLight();
+					if (shadowLight != entt::null && shadowLight != entity)
+					{
+						const auto* tag = scene->registry().try_get<FaluEngine::TagComponent>(shadowLight);
+						ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
+						ImGui::TextWrapped(TR("Shadow is cast by '%s' (highest Intensity wins)"),
+							tag ? tag->name.c_str() : "?");
+						ImGui::PopStyleColor();
+					}
+				}
+
 				ImGui::Checkbox(TR("Soft Shadow"), &lc.softShadow);
 				ImGui::DragFloat(TR("Bias"), &lc.shadowBias, 0.0001f, 0.0f, 0.1f, "%.4f");
 				ImGui::DragFloat(TR("PCF Radius"), &lc.pcfRadius, 0.1f, 0.0f, 5.0f);

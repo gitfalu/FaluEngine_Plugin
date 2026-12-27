@@ -532,18 +532,48 @@ namespace
     }
 }
 
+entt::entity Scene::findShadowLight()
+{
+    entt::entity best = entt::null;
+    float bestIntensity = -1.0f;
+
+    auto visit = [&](auto& self, entt::entity e) -> void
+        {
+            if (!m_registry.valid(e)) return;
+
+            const auto* lc = m_registry.try_get<LightComponent>(e);
+            if (lc && lc->enable && lc->castShadow && lc->type == LightType::Directional
+                && m_registry.all_of<TransformComponent>(e) && lc->intensity > bestIntensity)
+            {
+                best = e;
+                bestIntensity = lc->intensity;
+            }
+
+            if (const auto* rel = m_registry.try_get<RelationshipComponent>(e))
+            {
+                for (auto child : rel->children)
+                    self(self, child);
+            }
+        };
+
+    for (auto root : m_rootOrder)
+        visit(visit, root);
+
+    return best;
+}
+
 void Scene::renderShadowPass(DX11Renderer* renderer,
     const glm::mat4& camView,const glm::mat4& camProj)
 {
     FALU_RENDER_SCOPE(renderer, "Shadow");
     bool shadowFound = false;
+    const entt::entity shadowLight = findShadowLight();
     auto lightView = m_registry.view<LightComponent, TransformComponent>();
     for (auto entity : lightView)
     {
         auto& lc = lightView.get<LightComponent>(entity);
         auto& lt = lightView.get<TransformComponent>(entity);
-        if (!lc.enable || lc.type != LightType::Directional) continue;
-        if (!lc.castShadow) continue;
+        if (entity != shadowLight) continue;
 
         glm::vec3 lightDir = lightForwardOf(m_registry, entity, lt);
         
@@ -674,6 +704,7 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
         lightCB.cameraPos = glm::vec3(invView[3]);
     }
 
+    const entt::entity shadowLight = findShadowLight();
     auto lightView = m_registry.view<LightComponent, TransformComponent>();
     for (auto entity : lightView)
     {
@@ -681,6 +712,9 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
         auto& lc = lightView.get<LightComponent>(entity);
         auto& lt = lightView.get<TransformComponent>(entity);
         if (!lc.enable)continue;
+
+        if (entity == shadowLight)
+            lightCB.shadowLightIndex = lightCB.lightCount;
 
         LightData& ld = lightCB.lights[lightCB.lightCount++];
         const glm::vec3 wpos = lightPositionOf(m_registry, entity, lt);

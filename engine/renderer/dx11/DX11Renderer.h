@@ -76,7 +76,8 @@ struct FALU_GRAPHICS_API LightData {
 struct FALU_GRAPHICS_API LightCB {
     LightData lights[16];       // ライトのデータ(最大16個まで)
     int lightCount = 0;         // ライトの個数
-    float _pad0[3];             // 
+    int shadowLightIndex = -1;
+    float _pad0[2];
     glm::vec3 cameraPos = {};   // カメラの位置
     float _pad1;
     glm::vec4 ambientColor = { 0.03f,0.03f,0.03f,1.0f }; // 環境色

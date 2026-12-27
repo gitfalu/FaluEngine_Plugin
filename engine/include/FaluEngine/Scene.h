@@ -74,6 +74,10 @@ namespace FaluEngine {
         Entity instantiatePrefab(const AssetRef& prefab);
         Entity instantiatePrefab(const AssetRef& prefab, Entity parent);
 
+        /// @brief 影を落とすライトを返す
+        /// @return 
+        [[nodiscard]] entt::entity findShadowLight();
+
         void sampleAnimationPoses();
 
         /// @brief 親子関係を反映して全エンティティのTransformコンポーネントのワールドマトリクスを更新

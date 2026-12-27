@@ -19,7 +19,8 @@ cbuffer LightCB : register(b2)
 {
     LightData lights[MAX_LIGHTS];
     int lightCount;
-    float3 _pad0;
+    int shadowLightIndex;
+    float2 _pad0;
     float3 cameraPos;
     float _pad1;
     float4 ambientColor;
@@ -315,11 +316,13 @@ float4 PS(PSInput pin) : SV_TARGET
             attenuation *= 1.0f - saturate(dist / light.range);
         }
         
+        const bool castsShadow = (i == shadowLightIndex);
+        
         float3 H = normalize(V + L);
         float NdotL = max(dot(N, L), 0.0f);
         if (NdotL <= 0.0f)
         {
-            if(light.type == LIGHT_DIRECTIONAL)
+            if(castsShadow)
                 sunShadow = 0.0f;
             continue;
         }
@@ -338,11 +341,12 @@ float4 PS(PSInput pin) : SV_TARGET
         
         float3 radiance = lightColorRaw * intensity * attenuation;
         
-        float shadow = (light.type == LIGHT_DIRECTIONAL)
-                ? calcShadow(pin.worldPos, N, NdotL)
-                : 1.0f;
-        if(light.type == LIGHT_DIRECTIONAL)
-            sunShadow = min(sunShadow, shadow);
+        float shadow = 1.0f;
+        if(castsShadow)
+        {
+            shadow = calcShadow(pin.worldPos, N, NdotL);
+            sunShadow = shadow;
+        }
         
         Lo += (kD * albedo.rgb / PI + specular) * radiance * NdotL * shadow;
     }
