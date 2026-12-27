@@ -243,6 +243,17 @@ namespace FaluEngine
 			};
 		}
 
+		if (scene.registry().all_of<AudioSourceComponent>(entity))
+		{
+			auto& src = scene.registry().get<AudioSourceComponent>(entity);
+			entityJson["audioSource"] = {
+				{"clipPath",src.clipPath},
+				{"volume",src.volume},
+				{"loop",src.loop},
+				{"playOnAwake",src.playOnAwake}
+			};
+		}
+
 		//===== UI =======
 		// Canvas
 		if (scene.registry().all_of<CanvasComponent>(entity))
@@ -362,6 +373,7 @@ namespace FaluEngine
 				{"sizeZ",terrain.sizeZ},
 				{"heightScale",terrain.heightScale},
 				{"noiseFrequency",terrain.noiseFrequency},
+				{"octaves",terrain.octaves},
 				{"lacunarity",terrain.lacunarity},
 				{"persistence",terrain.persistence},
 				{"seed",terrain.seed},
@@ -478,6 +490,17 @@ namespace FaluEngine
 			anim.playbackSpeed = aj.value("playbackSpeed", 1.0f);
 			anim.playing = aj.value("playing", true);
 			anim.loop = aj.value("loop", true);
+		}
+
+		//==== Audio =====
+		if (entityJson.contains("audioSource"))
+		{
+			auto& aj = entityJson["audioSource"];
+			auto& src = entity.addComponent<AudioSourceComponent>();
+			src.clipPath = aj.value("clipPath", "");
+			src.volume = aj.value("volume", src.volume);
+			src.loop = aj.value("loop", src.loop);
+			src.playOnAwake = aj.value("playOnAwake", src.playOnAwake);
 		}
 
 		//====== UI =======
