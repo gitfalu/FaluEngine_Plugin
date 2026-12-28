@@ -639,8 +639,8 @@ public:
         if (m_cameraCtrl)
         {
             m_cameraCtrl->setViewRect(
-                m_sceneView.getWindowPosX(),
-                m_sceneView.getWindowPosY(),
+                m_sceneView.getImagePosX(),
+                m_sceneView.getImagePosY(),
                 m_sceneView.getWidth(),
                 m_sceneView.getHeight()
             );

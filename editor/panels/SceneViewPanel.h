@@ -51,8 +51,6 @@ namespace Editor
 		void endFrame();
 
 		[[nodiscard]] bool isFocused() const noexcept { return m_focused; }
-		[[nodiscard]] float getWindowPosX()const noexcept { return m_windowPos.x; }
-		[[nodiscard]] float getWindowPosY()const noexcept { return m_windowPos.y; }
 		[[nodiscard]] float getImagePosX() const noexcept { return m_imagePos.x; }
 		[[nodiscard]] float getImagePosY() const noexcept { return m_imagePos.y; }
 		[[nodiscard]] float getWidth() const noexcept { return m_width; }
@@ -63,12 +61,14 @@ namespace Editor
 		void setMode(GizmoMode mode) { m_mode = mode; }
 
 	private:
+		void drawToolbar();
+
+	private:
 		float m_width = 1280.0f;
 		float m_height = 720.0f;
 		bool m_focused = false;
 		GizmoMode m_mode = GizmoMode::Translate;
 
-		ImVec2 m_windowPos = { 0.0f,0.0f };
 		ImVec2 m_imagePos = { 0.0f,0.0f };
 		ImVec2 m_imageSize = { 1280.0f,720.0f };
 
