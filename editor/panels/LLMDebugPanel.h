@@ -46,7 +46,7 @@ namespace Editor
 		std::unique_ptr<FaluEngine::ILLMClient> m_client;
 		std::string m_clientKeyCache;
 
-		char m_questionBuffer[512] = "";
+		char m_questionBuffer[2048] = "";
 		int m_frameRangeBack = 30;
 
 		bool m_includeScreenshot = true;

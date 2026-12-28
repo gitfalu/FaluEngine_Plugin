@@ -10,7 +10,7 @@ namespace FaluEngine
 {
 	namespace 
 	{
-		constexpr wchar_t kHost[] = L"api.anthropic.com";
+		constexpr wchar_t kHost[] = L"localhost";
 		constexpr wchar_t kPath[] = L"/v1/messages";
 		constexpr wchar_t kAnthropicVersion[] = L"2023-06-01";
 
@@ -126,8 +126,8 @@ namespace FaluEngine
 		{
 			body["system"] = systemPrompt;
 		}
-
-		const std::string bodyStr = body.dump();
+		// 不正なUTF-8が混ざっても例外とせず置き換える
+		const std::string bodyStr = body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 
 		HINTERNET hSession = WinHttpOpen(
 			L"FaluEngine-LLMDebugAssistant/1.0",
@@ -144,7 +144,12 @@ namespace FaluEngine
 			return response;
 		}
 
-		HINTERNET hConnect = WinHttpConnect(hSession, kHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
+		// 非ストリーミングは生成完了まで何も届かないため、受信の規定値30秒では足りない
+		DWORD responseTimeoutMs = 300000;
+		WinHttpSetTimeouts(hSession, 0, 60000, 30000, static_cast<int>(responseTimeoutMs));
+		WinHttpSetOption(hSession, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &responseTimeoutMs, sizeof(responseTimeoutMs));
+
+		HINTERNET hConnect = WinHttpConnect(hSession, kHost, 11434, 0);
 		if (!hConnect)
 		{
 			response.error = "ClaudeApiClient: WinHttpConnect failed.";
@@ -157,7 +162,7 @@ namespace FaluEngine
 			hConnect, L"POST", kPath, nullptr,
 			WINHTTP_NO_REFERER,
 			WINHTTP_DEFAULT_ACCEPT_TYPES,
-			WINHTTP_FLAG_SECURE
+			0
 		);
 
 		if (!hRequest)
@@ -172,6 +177,7 @@ namespace FaluEngine
 		std::wstring headers;
 		headers += L"Content-Type: application/json\r\n";
 		headers += L"x-api-key: " + toWide(m_apiKey) + L"\r\n";
+		headers += L"anthropic-version: ";
 		headers += kAnthropicVersion;
 		headers += L"\r\n";
 
@@ -182,6 +188,16 @@ namespace FaluEngine
 			static_cast<DWORD>(bodyStr.size()), 0);
 
 		bool ok = sent && WinHttpReceiveResponse(hRequest, nullptr);
+		// ハンドルを閉じる前にエラーコードとHTTPステータスを控える
+		const DWORD winError = ok ? ERROR_SUCCESS : GetLastError();
+		DWORD status = 0;
+		DWORD statusSize = sizeof(status);
+		if (ok)
+		{
+			WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+				WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
+		}
+		const std::string httpStatus = " (HTTP " + std::to_string(status) + ")";
 
 		std::string responseBody;
 		if (ok)
@@ -206,9 +222,9 @@ namespace FaluEngine
 		WinHttpCloseHandle(hConnect);
 		WinHttpCloseHandle(hSession);
 
-		if (ok)
+		if (!ok)
 		{
-			response.error = "ClaudeApiClient: HTTP request failed(network error).";
+			response.error = "ClaudeApiClient: HTTP request failed (WinHTTP error" + std::to_string(winError) + ").";
 			LOG_ERROR("{}", response.error);
 			return response;
 		}
@@ -220,7 +236,7 @@ namespace FaluEngine
 		}
 		catch(const std::exception& e)
 		{
-			response.error = std::string("CaludeApiClient: failed to parse response JSON: ") + e.what();
+			response.error = std::string("CaludeApiClient: failed to parse response JSON: ") + e.what() + httpStatus;
 			LOG_ERROR("{}", response.error);
 			return response;
 		}
@@ -228,7 +244,7 @@ namespace FaluEngine
 		if (parsed.contains("error"))
 		{
 			response.error = "ClaudeApiClient: API error: " +
-				parsed["error"].value("message", "unknown error");
+				parsed["error"].value("message", "unknown error") + httpStatus;
 			LOG_ERROR("{}", response.error);
 			return response;
 		}
@@ -243,10 +259,18 @@ namespace FaluEngine
 		std::string text;
 		for (auto& block : parsed["content"])
 		{
-			if (block.value("type", "") == text)
+			if (block.value("type", "") == "text")
 			{
 				text += block.value("text", "");
 			}
+		}
+
+		if (text.empty())
+		{
+			response.error = "ClaudeApiClient: no text in response (stop_reason: " +
+				parsed.value("stop_reason", nlohmann::json()).dump() + ")" + httpStatus;
+			LOG_ERROR("{}", response.error);
+			return response;
 		}
 
 		response.success = true;

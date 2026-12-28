@@ -78,7 +78,7 @@ namespace Editor
 			: 0;
 		uint64_t toFrame = currentScrubFrame;
 
-		ImGui::Text("対象フレーム: %11u", (unsigned long long)fromFrame, (unsigned long long) toFrame);
+		ImGui::Text("対象フレーム: %llu - %llu", (unsigned long long)fromFrame, (unsigned long long) toFrame);
 
 		ImGui::Checkbox("NowFrameImage", &m_includeScreenshot);
 
