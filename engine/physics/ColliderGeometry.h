@@ -20,7 +20,7 @@ namespace FaluEngine
 		glm::vec3 scale{ 1.0f };
 	};
 
-	WorldPose decomposeWorld(const glm::mat4& w)
+	inline WorldPose decomposeWorld(const glm::mat4& w)
 	{
 		WorldPose p;
 		p.position = glm::vec3(w[3]);

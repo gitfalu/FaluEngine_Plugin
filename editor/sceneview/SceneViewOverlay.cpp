@@ -165,7 +165,7 @@ namespace Editor::SceneViewOverlay
 			const float fovRad = glm::radians((std::max)(cc.camera.getFovDeg(), 1.0f));
 			const float aspect = (std::max)(cc.camera.getAspectRatio(), 0.1f);
 			const float nearD = (std::max)(cc.camera.getNearClip(), 0.01f);
-			const float farD = (std::min)((std::max)(cc.camera.getFarClip(), nearD + 0.1f), 25.0f);
+			const float farD = (std::max)(cc.camera.getFarClip(), nearD + 0.1f);
 
 			glm::vec3 nearC[4], farC[4];
 			const float sx[4] = { -1.0f,1.0f,1.0f,-1.0f }, sy[4] = { -1.0f,-1.0f,1.0f,1.0f };
