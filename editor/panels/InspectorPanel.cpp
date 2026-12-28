@@ -1213,200 +1213,67 @@ namespace Editor
 		if (!ImGui::BeginPopup("AddComponent")) return;
 
 		FaluEngine::Entity e(entity, scene);
+		auto& reg = scene->registry();
 
-		drawRegistryAddMenu(scene, entity);
-		ImGui::Separator();
+		auto ensureRect = [&]()
+			{
+				if (!e.hasComponent<FaluEngine::RectTransformComponent>())
+					e.addComponent<FaluEngine::RectTransformComponent>();
+			};
 
-		//====== Rendering ======
-		if (ImGui::BeginMenu(TR("Rendering")))
+		const std::vector<AddMenuEntry> builtins =
 		{
-			if(!scene->registry().all_of<FaluEngine::MeshComponent>(entity))
-			{ 
-				if (ImGui::MenuItem(TR("Mesh Component")))
+			{"Rendering","Mesh Component" ,reg.all_of<FaluEngine::MeshComponent>(entity),[&]()
 				{
 					if (e.hasComponent<FaluEngine::CanvasComponent>() ||
 						e.hasComponent<FaluEngine::RectTransformComponent>())
-					{
 						LOG_WARN("MeshComponent should not be added to a UI entity!");
-					}
 					else
-					{
 						e.addComponent<FaluEngine::MeshComponent>();
-						FaluEngine::SceneManager::get().markDirty();
-					}
-				}
-			}
+			}},
+			{"Rendering","Camera Component",reg.all_of<FaluEngine::CameraComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::CameraComponent>(); }},
+			{"Rendering","Light Component",reg.all_of<FaluEngine::LightComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::LightComponent>(); }},
+			{"Rendering","SkySphere Component",reg.all_of<FaluEngine::SkySphereComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::SkySphereComponent>(); }},
+			{"Rendering","Animator Component",reg.all_of<FaluEngine::AnimatorComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::AnimatorComponent>(); }},
 
-			if (!scene->registry().all_of<FaluEngine::CameraComponent>(entity))
+			{"UI","Canvas Component",reg.all_of<FaluEngine::CanvasComponent>(entity),[&]()
 			{
-				if (ImGui::MenuItem(TR("Camera Component")))
-				{
-					e.addComponent<FaluEngine::CameraComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			if (!scene->registry().all_of<FaluEngine::LightComponent>(entity))
+				e.addComponent<FaluEngine::CanvasComponent>();
+				ensureRect();
+			}},
+			{"UI","Image Component",reg.all_of<FaluEngine::ImageComponent>(entity),[&]()
 			{
-				if (ImGui::MenuItem(TR("Light Component")))
-				{
-					e.addComponent<FaluEngine::LightComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			if (!scene->registry().all_of<FaluEngine::SkySphereComponent>(entity))
+				e.addComponent<FaluEngine::ImageComponent>();
+			}},
+			{"UI","Button Component",reg.all_of<FaluEngine::ButtonComponent>(entity),[&]()
 			{
-				if (ImGui::MenuItem(TR("SkySphere Component")))
-				{
-					e.addComponent<FaluEngine::SkySphereComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			if (!scene->registry().all_of<FaluEngine::AnimatorComponent>(entity))
+				e.addComponent<FaluEngine::ButtonComponent>();
+			}},
+			{"UI","Sprite Animator Component",reg.all_of<FaluEngine::SpriteAnimatorComponent>(entity),[&]()
 			{
-				if (ImGui::MenuItem(TR("Animator Component")))
-				{
-					e.addComponent<FaluEngine::AnimatorComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			ImGui::EndMenu();
-		}
-
-
-		//==== UI =======
-		if (ImGui::BeginMenu("UI"))
-		{
-			if (!scene->registry().all_of<FaluEngine::CanvasComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Canvas Component")))
-				{
-					e.addComponent<FaluEngine::CanvasComponent>();
-					if (!e.hasComponent<FaluEngine::RectTransformComponent>())
-					{
-						e.addComponent<FaluEngine::RectTransformComponent>();
-						FaluEngine::SceneManager::get().markDirty();
-					}
-				}
-			}
-
-			if (!scene->registry().all_of<FaluEngine::ImageComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Image Component")))
-				{
+				e.addComponent<FaluEngine::SpriteAnimatorComponent>();
+				if (!e.hasComponent<FaluEngine::ImageComponent>())
 					e.addComponent<FaluEngine::ImageComponent>();
-					if (!e.hasComponent<FaluEngine::RectTransformComponent>())
-					{
-						e.addComponent<FaluEngine::RectTransformComponent>();
-						FaluEngine::SceneManager::get().markDirty();
-					}
+				ensureRect();
+			}},
+			{"Physics","Rigidbody Component",reg.all_of<FaluEngine::RigidbodyComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::RigidbodyComponent>(); }},
+			{"Terrain","Terrain Field Component",reg.all_of<FaluEngine::TerrainComponent>(entity),
+				[&]() { FaluEngine::addTerrainComponents(*scene,e,FaluEngine::TerrainComponent{},device); }},
 
-				}
-			}
+			{"Scripting","Script(lua) Component",reg.all_of<FaluEngine::ScriptComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::ScriptComponent>(); } },
+			{"Scripting","Script(C++) Component",reg.all_of<FaluEngine::NativeScriptComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::NativeScriptComponent>(); } },
 
-			if (!scene->registry().all_of<FaluEngine::ButtonComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Button Component")))
-				{
-					e.addComponent<FaluEngine::ButtonComponent>();
-					if (!e.hasComponent<FaluEngine::RectTransformComponent>())
-					{
-						e.addComponent<FaluEngine::RectTransformComponent>();
-						FaluEngine::SceneManager::get().markDirty();
-					}
-				}
-			}
-
-			if (!scene->registry().all_of<FaluEngine::SpriteAnimatorComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Sprite Animator Component")))
-				{
-					e.addComponent<FaluEngine::SpriteAnimatorComponent>();
-					if (!e.hasComponent<FaluEngine::ImageComponent>())
-						e.addComponent<FaluEngine::ImageComponent>();
-					if (!e.hasComponent<FaluEngine::RectTransformComponent>())
-						e.addComponent<FaluEngine::RectTransformComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			ImGui::EndMenu();
-		}
-
-
-
-		//====== Physics =====
-		if (ImGui::BeginMenu(TR("Physics")))
-		{
-			if (!scene->registry().all_of<FaluEngine::RigidbodyComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Rigidbody Component")))
-				{
-					e.addComponent<FaluEngine::RigidbodyComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-
-			ImGui::EndMenu();
-		}
-
-		//===== Terrain =====
-		if (ImGui::BeginMenu(TR("Terrain")))
-		{
-			if (!scene->registry().all_of<FaluEngine::TerrainComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Terrain Field Component")))
-				{
-					FaluEngine::addTerrainComponents(*scene, e, FaluEngine::TerrainComponent{}, device);
-					FaluEngine::SceneManager::get().markDirty();
-				}
-
-			}
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu(TR("Scripting")))
-		{
-			if (!scene->registry().all_of<FaluEngine::ScriptComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Script(lua) Component")))
-				{
-					e.addComponent<FaluEngine::ScriptComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			if (!scene->registry().all_of<FaluEngine::NativeScriptComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("Script(C++) Component")))
-				{
-					e.addComponent<FaluEngine::NativeScriptComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			ImGui::EndMenu();
-		}
-
-
-		//====== Audio =======
-		if (ImGui::BeginMenu(TR("Audio")))
-		{
-			if (!scene->registry().all_of<FaluEngine::AudioSourceComponent>(entity))
-			{
-				if (ImGui::MenuItem(TR("AudioSource Component")))
-				{
-					e.addComponent<FaluEngine::AudioSourceComponent>();
-					FaluEngine::SceneManager::get().markDirty();
-				}
-			}
-
-			ImGui::EndMenu();
-		}
+			{"Audio","AudioSource Component",reg.all_of<FaluEngine::AudioSourceComponent>(entity),
+				[&]() { e.addComponent<FaluEngine::AudioSourceComponent>(); } },
+		};
+		drawAddMenu(scene,entity,builtins);
 		
 		ImGui::EndPopup();
 	}

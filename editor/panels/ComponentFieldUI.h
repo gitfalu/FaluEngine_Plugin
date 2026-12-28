@@ -8,6 +8,7 @@
 #pragma once
 #include <entt/entt.hpp>
 #include <functional>
+#include <string>
 
 #include <FaluEngine/Prop.h>
 #include <vector>
@@ -48,8 +49,18 @@ namespace Editor
 	void drawRegistryComponents(FaluEngine::Scene* scene, entt::entity entity,
 		const std::function<bool(entt::id_type)>& skip);
 
+	/// @brief 追加メニューの１項目の内容
+	struct AddMenuEntry
+	{
+		std::string category;
+		std::string name;
+		bool added = false; // 追加済みなら表示しない
+		std::function<void()> add;
+	};
+
 	/// @brief 追加メニュー(検索窓付き)
 	/// @param scene 
 	/// @param entity 
-	void drawRegistryAddMenu(FaluEngine::Scene* scene, entt::entity entity);
+	void drawAddMenu(FaluEngine::Scene* scene, entt::entity entity,
+		const std::vector<AddMenuEntry>& builtins);
 }

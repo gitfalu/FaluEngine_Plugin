@@ -635,7 +635,8 @@ namespace Editor
 		}
 	}
 
-	void drawRegistryAddMenu(FaluEngine::Scene* scene, entt::entity entity)
+	void drawAddMenu(FaluEngine::Scene* scene, entt::entity entity,
+		const std::vector<AddMenuEntry>& builtins)
 	{
 		auto& reg = scene->registry();
 		static char search[64] = {};
@@ -647,39 +648,63 @@ namespace Editor
 		ImGui::SetNextItemWidth(220.0f);
 		ImGui::InputTextWithHint("##CompSearch", TR("Search component..."), search, sizeof(search));
 		
-		auto lower = [](std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; };
+		std::vector<AddMenuEntry> entries;
+		for (auto& d : ComponentRegistry::get().all())
+		{
+			if (!d.showInMenu) continue;
+			entries.push_back({ d.category,d.displayName,d.has(reg,entity),
+				[scene,entity,&d]() {ComponentRegistry::get().addComponent(*scene,entity,d); } });
+		}
+		entries.insert(entries.end(), builtins.begin(), builtins.end());
+
+		auto lower = [](std::string s) 
+			{ 
+				for (auto& c : s) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+				return s;
+			};
 		const std::string q = lower(search);
 
-		auto add = [&](const ComponentDesc& d)
+		auto matches = [&](const std::string& text)
 			{
-				ComponentRegistry::get().addComponent(*scene, entity, d);
+				return lower(text).find(q) != std::string::npos ||
+					lower(TR(text.c_str())).find(q) != std::string::npos;
+			};
+
+		auto item = [](const AddMenuEntry& e)
+			{
+				if (!ImGui::MenuItem(TR(e.name.c_str()))) return false;
+				e.add();
 				SceneManager::get().markDirty();
-				ImGui::CloseCurrentPopup();
+				return true;
 			};
 
 		if (!q.empty())
 		{
-			for (auto& d : ComponentRegistry::get().all())
+			bool found = false;
+			for (auto& e : entries)
 			{
-				if (d.showInMenu || d.has(reg, entity)) continue;
-				if (lower(d.displayName).find(q) == std::string::npos &&
-					lower(d.category).find(q) == std::string::npos) continue;
-				if (ImGui::MenuItem(TR(d.displayName.c_str()))) { add(d); break; }
+				if (e.added || !(matches(e.name) || matches(e.category))) continue;
+				found = true;
+				if (item(e)) break;
+				
 			}
+			if (!found) ImGui::TextDisabled("%s", TR("No matching component"));
 			return;
 		}
-
+		// 追加できる項目があるカテゴリだけを出す
 		std::vector<std::string> cats;
-		for (auto& d : ComponentRegistry::get().all())
-			if (std::find(cats.begin(), cats.end(), d.category) == cats.end()) cats.push_back(d.category);
+		
+		for (auto& e : entries)
+			if (!e.added && std::find(cats.begin(), cats.end(), e.category) == cats.end())
+				cats.push_back(e.category);
 
 		for (auto& cat : cats)
 		{
 			if (!ImGui::BeginMenu(TR(cat.c_str()))) continue;
-			for (auto& d : ComponentRegistry::get().all())
+			for (auto& e : entries)
 			{
-				if (!d.showInMenu || d.category != cat || d.has(reg, entity)) continue;
-				if (ImGui::MenuItem(TR(d.displayName.c_str()))) { add(d); break; }
+				if (e.added || e.category != cat) continue;
+				if (item(e)) break;
 			}
 			ImGui::EndMenu();
 		}

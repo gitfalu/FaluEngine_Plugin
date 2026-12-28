@@ -32,6 +32,7 @@ namespace Editor
 			{ "(Missing)", "(見つかりません)", nullptr },
 			{ "Search...", "検索...", nullptr },
 			{ "Drop here to add","ここにドロップして追加",nullptr },
+			{ "No matching component", "該当するコンポーネントがありません", nullptr },
 			{ "Add Component", "コンポーネントを追加", nullptr },
 			{ "Albedo Color", "アルベドカラー", nullptr },
 			{ "Albedo Map", "アルベドマップ", nullptr },
