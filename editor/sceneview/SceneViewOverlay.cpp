@@ -4,6 +4,8 @@
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Component.h"
 #include "asset/loaders/MeshLoader.h"
+#include "physics/ColliderGeometry.h"
+#include "FaluEngine/CameraPose.h"
 #include "physics/RigidbodyComponent.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
@@ -153,10 +155,13 @@ namespace Editor::SceneViewOverlay
 			}
 		}
 
-		void drawCameraFrustum(const Context& c, const glm::mat4& w, const FaluEngine::CameraComponent& cc)
+		void drawCameraFrustum(const Context& c,FaluEngine::TransformComponent& t, const FaluEngine::CameraComponent& cc)
 		{
-			const glm::vec3 pos(w[3]);
-			const glm::vec3 right = axisOf(w, 0), up = axisOf(w, 1), fwd = axisOf(w, 2);
+			// ゲーム画面と同じ姿勢を使用
+			FaluEngine::Camera posed = cc.camera;
+			FaluEngine::applyTransformToCamera(posed, t);
+			const glm::vec3 pos = posed.getPosition();
+			const glm::vec3 right = posed.getRight(), up = posed.getUp(), fwd = posed.getFront();
 			const float fovRad = glm::radians((std::max)(cc.camera.getFovDeg(), 1.0f));
 			const float aspect = (std::max)(cc.camera.getAspectRatio(), 0.1f);
 			const float nearD = (std::max)(cc.camera.getNearClip(), 0.01f);
@@ -176,12 +181,12 @@ namespace Editor::SceneViewOverlay
 				const int j = (i + 1) % 4;
 				line(c, nearC[i], nearC[j], kCameraColor, 1.5f);
 				line(c, farC[i], farC[j], kCameraColor, 1.5f);
-				line(c, nearC[i], farC[j], kCameraColor, 1.5f);
+				line(c, nearC[i], farC[i], kCameraColor, 1.5f);
 			}
 			// 上方向矢印
-			const glm::vec3 tipBase = farC[2] * 0.5f + farC[3] + 0.5f;
-			line(c, farC[2], tipBase + up * ((glm::length(farC[3] - farC[2]) * 0.2f)), kCameraColor, 1.5f);
-			line(c, farC[3], tipBase + up * ((glm::length(farC[3] - farC[2]) * 0.2f)), kCameraColor, 1.5f);
+			const glm::vec3 tip = (farC[2] + farC[3]) * 0.5f + up * (glm::length(farC[3] - farC[2]) * 0.2f);
+			line(c, farC[2], tip, kCameraColor, 1.5f);
+			line(c, farC[3], tip, kCameraColor, 1.5f);
 		}
 	}
 
@@ -275,17 +280,17 @@ namespace Editor::SceneViewOverlay
 			else if (rb.bodyType == BodyType::Kinematic) col = IM_COL32(245, 225, 90, 230);
 			else col = IM_COL32(255, 150, 70, 230);
 
-			const glm::vec3 right = axisOf(w, 0), up = axisOf(w, 1), fwd = axisOf(w, 2);
-			const glm::vec3 scl(glm::length(glm::vec3(w[0])), glm::length(glm::vec3(w[1])),glm::length(glm::vec3(w[2])));
-			const glm::vec3 s = rb.scaleWithTransform ? (glm::max)(glm::abs(scl), glm::vec3(1e-3f)) : glm::vec3(1.0f);
-			const glm::vec3 origin(w[3]);
-			const glm::vec3 centerW = origin + right * (rb.center.x * s.x) + up * (rb.center.y * s.y) + fwd * (rb.center.z * s.z);
+			const WorldPose pose = decomposeWorld(w);
+			const ColliderDimensions dim = resolveColliderDimensions(rb, pose.scale);
+			const glm::mat3 rot = glm::mat3_cast(pose.rotation);
+			const glm::vec3 right = rot[0], up = rot[1], fwd = rot[2];
+			const glm::vec3 centerW = pose.position + rot * dim.center;
 
 			switch (rb.shape)
 			{
 			case ColliderShape::Box:
 			{
-				const glm::vec3 he = rb.halfExtents * s;
+				const glm::vec3& he = dim.halfExtents;
 				glm::vec3 p[8];
 				for (int i = 0; i < 8; ++i)
 				{
@@ -298,14 +303,14 @@ namespace Editor::SceneViewOverlay
 				{
 					for (int bit = 0; bit < 3; ++bit)
 					{
-						if (!(i & (i << bit))) line(ctx, p[i], p[i | (1 << bit)], col, th);
+						if (!(i & (1 << bit))) line(ctx, p[i], p[i | (1 << bit)], col, th);
 					}
 				}
 				break;
 			}
 			case ColliderShape::Sphere:
 			{
-				const float r = rb.radius * (std::max)({ s.x,s.y,s.z });
+				const float r = dim.radius;
 				circle(ctx, centerW, right, up, r, col, th);
 				circle(ctx, centerW, right, fwd, r, col, th);
 				circle(ctx, centerW, up, fwd, r, col, th);
@@ -313,8 +318,8 @@ namespace Editor::SceneViewOverlay
 			}
 			case ColliderShape::Capsule:
 			{
-				const float r = rb.radius * (std::max)(s.x, s.z);
-				const float halfH = rb.radius * 0.5f * s.y;
+				const float r = dim.radius;
+				const float halfH = dim.halfHeight;
 				const glm::vec3 top = centerW + up * halfH, bottom = centerW - up * halfH;
 				circle(ctx, top, right, fwd, r, col, th);
 				circle(ctx, bottom, right, fwd, r, col, th);
@@ -332,8 +337,8 @@ namespace Editor::SceneViewOverlay
 			}
 			case ColliderShape::Cylinder:
 			{
-				const float r = rb.radius * (std::max)(s.x, s.z);
-				const float halfH = rb.height * 0.5f * s.y;
+				const float r = dim.radius;
+				const float halfH = dim.halfHeight;
 				const glm::vec3 top = centerW + up * halfH, bottom = centerW - up * halfH;
 				circle(ctx, top, right, fwd, r, col, th);
 				circle(ctx, bottom, right, fwd, r, col, th);
@@ -350,7 +355,9 @@ namespace Editor::SceneViewOverlay
 				const Bounds b = meshLocalBounds(*mc.cachedMesh);
 				if (!b.valid()) break;
 				glm::vec3 p[8];
-				boundsCorners(b, w, p);
+				const glm::mat4 bodyMatrix = glm::translate(glm::mat4(1.0f), centerW)
+					* glm::mat4(rot) * glm::scale(glm::mat4(1.0f), dim.scale);
+				boundsCorners(b, bodyMatrix, p);
 				for (int i = 0; i < 8; ++i)
 					for (int bit = 0; bit < 3; ++bit)
 						if (!(i & (1 << bit))) line(ctx, p[i], p[i | (1 << bit)], col, th);
@@ -377,9 +384,9 @@ namespace Editor::SceneViewOverlay
 		}
 		for (auto e : reg.view<TransformComponent, CameraComponent>())
 		{
-			const glm::mat4& w = reg.get<TransformComponent>(e).worldMatrix;
-			drawCameraIcon(ctx, glm::vec3(w[3]), e == selected);
-			if (e == selected) drawCameraFrustum(ctx, w, reg.get<CameraComponent>(e));
+			auto& t = reg.get<TransformComponent>(e);
+			drawCameraIcon(ctx, glm::vec3(t.worldMatrix[3]), e == selected);
+			if (e == selected) drawCameraFrustum(ctx, t, reg.get<CameraComponent>(e));
 		}
 		for (auto e : reg.view<TransformComponent, AudioSourceComponent>())
 			drawAudioIcon(ctx, glm::vec3(reg.get<TransformComponent>(e).worldMatrix[3]), e == selected);

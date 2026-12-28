@@ -3,6 +3,7 @@
 #include "FaluEngine/Prefab.h"
 #include "FaluEngine/PropJson.h"
 #include "FaluEngine/Component.h"
+#include "FaluEngine/CameraPose.h"
 #include "FaluEngine/Application.h"
 #include "FaluEngine/InputManager.h"
 #include "FaluEngine/ActionEventSystem.h"
@@ -671,22 +672,8 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
                 static_cast<float>(renderer->getActiveHeight());
 
             // カメラの情報に座標などの情報を更新,ワールド空間のトランスフォームを仕様
-            {
-                const glm::vec3 worldPos = glm::vec3(t.worldMatrix[3]);
-                glm::vec3 axisX(t.worldMatrix[0]), axisY(t.worldMatrix[1]), axisZ(t.worldMatrix[2]);
-                const float lx = glm::length(axisX), ly = glm::length(axisY), lz = glm::length(axisZ);
-                glm::vec3 euler = t.getEulerDegrees();
-                if (lx > 1e-6f && ly > 1e-6f && lz > 1e-6f)
-                {
-                    const glm::quat worldRot = glm::normalize(glm::quat_cast(
-                        glm::mat3(axisX / lx, axisY / ly, axisZ / lz)));
+            applyTransformToCamera(cam.camera, t);
 
-                    euler = TransformComponent::quatToEulerClosest(worldRot, euler);
-                }
-                cam.camera.SetPose(worldPos, euler.x, euler.y);
-            }
-
-            
             if (std::abs(aspect - cam.camera.getAspectRatio()) > 0.001f) {
                 cam.camera.setPerspective(
                     cam.camera.getFovDeg(), aspect,

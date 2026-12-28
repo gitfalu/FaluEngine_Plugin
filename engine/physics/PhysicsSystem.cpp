@@ -1,5 +1,6 @@
 #include "PhysicsSystem.h"
 #include "RigidbodyComponent.h"
+#include "ColliderGeometry.h"
 #include "core/Logger.h"
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Component.h"
@@ -52,32 +53,6 @@ namespace FaluEngine
 
 	namespace
 	{
-		struct WorldPose
-		{
-			glm::vec3 position{ 0.0f };
-			glm::quat rotation{ 1.0f,0.0f,0.0f,0.0f };
-			glm::vec3 scale{ 1.0f };
-		};
-
-		WorldPose decomposeWorld(const glm::mat4& w)
-		{
-			WorldPose p;
-			p.position = glm::vec3(w[3]);
-			for (int i = 0; i < 3; ++i)
-			{
-				const float len = glm::length(glm::vec3(w[i]));
-				p.scale[i] = len > 1e-6f ? len : 1.0f;
-			}
-
-			const glm::mat3 r(
-				glm::vec3(w[0]) / p.scale.x,
-				glm::vec3(w[1]) / p.scale.y,
-				glm::vec3(w[2]) / p.scale.z
-			);
-			p.rotation = glm::normalize(glm::quat_cast(r));
-			return p;
-		}
-
 		glm::mat4 composeWorld(const glm::vec3& pos, const glm::quat& rot, const glm::vec3& scale)
 		{
 			return glm::translate(glm::mat4(1.0f), pos) * glm::mat4_cast(rot) * glm::scale(glm::mat4(1.0f), scale);
@@ -108,35 +83,32 @@ namespace FaluEngine
 		JPH::RefConst<JPH::Shape> createColliderShape(entt::registry& reg, entt::entity entity,
 			const RigidbodyComponent& rb, const glm::vec3& worldScale)
 		{
-			const glm::vec3 s = rb.scaleWithTransform
-				? (glm::max)(glm::abs(worldScale), glm::vec3(1e-3f))
-				: glm::vec3(1.0f);
+			const ColliderDimensions dim = resolveColliderDimensions(rb, worldScale);
+			const glm::vec3& s = dim.scale;
 
 			JPH::RefConst<JPH::Shape> shape;
 			switch (rb.shape)
 			{
 			case ColliderShape::Box:
 			{
-				const glm::vec3 he = (glm::max)(rb.halfExtents * s, glm::vec3(0.005f));
+				const glm::vec3 he = dim.halfExtents;
 				const float minExtent = (std::min)({ he.x,he.y,he.z });
 				const float convexRadius = (std::min)(minExtent * 0.1f, 0.05f);
 				shape = new JPH::BoxShape(toJPH(he), convexRadius);
 				break;
 			}
 			case ColliderShape::Sphere:
-				shape = new JPH::SphereShape((std::max)(rb.radius * (std::max)({ s.x,s.y,s.z }), 0.005f));
+				shape = new JPH::SphereShape(dim.radius);
 				break;
 			case ColliderShape::Capsule:
 			{
-				const float r = (std::max)(rb.radius * (std::max)(s.x, s.z), 0.005f);
-				const float halfH = (std::max)(rb.height * 0.5f * s.y, 0.005f);
-				shape = new JPH::CapsuleShape(halfH, r);
+				shape = new JPH::CapsuleShape(dim.halfHeight, dim.radius);
 				break;
 			}
 			case ColliderShape::Cylinder:
 			{
-				const float r = (std::max)(rb.radius * (std::max)(s.x, s.z), 0.01f);
-				const float halfH = (std::max)(rb.height * 0.5f * s.y, 0.01f);
+				const float r = dim.radius;
+				const float halfH = dim.halfHeight;
 				const float convexRadius = (std::min)(0.05f, 0.5f * (std::min)(r, halfH));
 				shape = new JPH::CylinderShape(halfH, r, convexRadius);
 				break;
@@ -232,7 +204,7 @@ namespace FaluEngine
 			if (!shape) return nullptr;
 			// コライダーの中心オフセット
 			if (glm::dot(rb.center, rb.center) > 1e-10f)
-				shape = new JPH::RotatedTranslatedShape(toJPH(rb.center * s),
+				shape = new JPH::RotatedTranslatedShape(toJPH(dim.center),
 					JPH::Quat::sIdentity(), shape);
 
 			return shape;
