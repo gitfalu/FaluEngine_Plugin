@@ -7,6 +7,7 @@
 #include "FaluEngine/ActionEventLibrary.h"
 #include "FaluEngine/ActionEventSystem.h"
 #include "asset/loaders/AnimationCache.h"
+#include "scene/SceneManager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,11 +107,25 @@ namespace Editor
 			ImGui::SetNextItemWidth(260.0f);
 			if (ImGui::BeginCombo(TR("Clip"), animator->currentClipName.empty() ? "(none)" : animator->currentClipName.c_str()))
 			{
-				for (const auto& c : clips)
+				for(int i = 0;i < static_cast<int>(clips.size()); ++i)
 				{
-					animator->currentClipName = c->name;
-					animator->playbackTime = 0.0f;
-					m_selectedWindow = m_selectedPoint = -1;
+					const auto& c = clips[i];
+					const bool isCurrent = (c->name == animator->currentClipName);
+					
+					ImGui::PushID(i);
+					if (ImGui::Selectable(c->name.c_str(), isCurrent) && !isCurrent)
+					{
+						animator->currentClipName = c->name;
+						animator->playbackTime = 0.0f;
+						m_selectedWindow = m_selectedPoint = -1;
+
+						if (!animator->playing)
+							ActionEventSystem::resync(reg, selected, *animator, meshPath, c->duration);
+						scene->sampleAnimationPoses();
+						SceneManager::get().markDirty();
+					}
+					if (isCurrent) ImGui::SetItemDefaultFocus();
+					ImGui::PopID();
 				}
 				ImGui::EndCombo();	
 			}
