@@ -2,6 +2,7 @@
 #include "FaluEngine/InputManager.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <cmath>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -10,14 +11,36 @@
 
 namespace FaluEngine {
 
+	namespace
+	{
+		bool isButtonHeld(int button)
+		{
+			int vk = VK_MBUTTON;
+			if (button != 2)
+			{
+				const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+				vk = ((button == 0) != swapped) ? VK_LBUTTON : VK_RBUTTON;
+			}
+			return (GetAsyncKeyState(vk) & 0x8000) != 0;
+		}
+
+		bool isAppForeground()
+		{
+			DWORD pid = 0;
+			GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+			return pid == GetCurrentProcessId();
+		}
+	}
+
 	void CameraController::onUpdate(float deltaTime) 
 	{
 		auto& input = InputManager::get();
 
 		m_altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
 
+		updateDrag();
+
 		if (m_rightDown && !m_altDown) {
-			lockCursor();
 
 			float speed = moveSpeed * deltaTime;
 			if (input.isKeyDown(Key::Shift))
@@ -43,10 +66,6 @@ namespace FaluEngine {
 			m_orbitYaw = m_camera.getYaw();
 			m_orbitPitch = m_camera.getPitch();
 		}
-		else if (!m_isOrbiting && !m_middleDown)
-		{
-			unlockCursor();
-		}
 
 		if (m_isOrbiting)
 		{
@@ -69,24 +88,23 @@ namespace FaluEngine {
 			if (m_orbitDistance < 0.1f) m_orbitDistance = 0.1f;
 		}
 
-		if (button == 1) { m_rightDown = true; m_firstMouse = true; }
-		if (button == 2) { m_middleDown = true; m_firstMouse = true; }
+		if (button == 1) m_rightDown = true;
+		if (button == 2) m_middleDown = true;
 	}
 
 	void CameraController::onMouseButtonUp(int button)
 	{
 		if (button == 0) m_isOrbiting = false;
-		if (button == 1) { m_rightDown = false; unlockCursor(); }
+		if (button == 1) m_rightDown = false;
 		if (button == 2) m_middleDown = false;
-		m_firstMouse = true;
 	}
 
 	void CameraController::onMouseScroll(float delta)
 	{
 		if (m_rightDown)
 		{
-			m_currentMoveSpeed = std::clamp(
-				m_currentMoveSpeed * (delta > 0 ? 1.1f : 0.9f), 0.1f, 100.0f
+			moveSpeed = std::clamp(
+				moveSpeed * std::pow(1.1f,delta),kMinMoveSpeed,kMaxMoveSpeed
 			);
 			return;
 		}
@@ -122,7 +140,6 @@ namespace FaluEngine {
 		m_rightDown = false;
 		m_middleDown = false;
 		m_isOrbiting = false;
-		m_firstMouse = true;
 		unlockCursor();
 	}
 
@@ -156,12 +173,12 @@ namespace FaluEngine {
 		m_lockedCursorX = p.x;
 		m_lockedCursorY = p.y;
 
-		RECT rect;
-		rect.left = static_cast<LONG>(m_viewX);
-		rect.top = static_cast<LONG>(m_viewY);
-		rect.right = static_cast<LONG>(m_viewX + m_viewW);
-		rect.bottom = static_cast<LONG>(m_viewY + m_viewH);
-		ClipCursor(&rect);
+		SetCursorPos(
+			static_cast<int>(m_viewX + m_viewW * 0.5f),
+			static_cast<int>(m_viewY + m_viewH * 0.5f));
+		GetCursorPos(&p);
+		m_anchorX = p.x;
+		m_anchorY = p.y;
 
 		ShowCursor(FALSE);
 	}
@@ -171,48 +188,39 @@ namespace FaluEngine {
 		if (!m_cursorLocked) return;
 		m_cursorLocked = false;
 
-		ClipCursor(nullptr);
 		SetCursorPos(m_lockedCursorX, m_lockedCursorY);
 		ShowCursor(TRUE);
 	}
 
-	void CameraController::onMouseMove(float x, float y)
+	void CameraController::updateDrag()
 	{
-		if (!m_rightDown && !m_middleDown && !m_isOrbiting)
+		if (!isAppForeground())
 		{
-			m_lastMouseX = x;
-			m_lastMouseY = y;
+			resetMouseState();
 			return;
 		}
 
-		if (m_firstMouse)
-		{
-			m_lastMouseX = x;
-			m_lastMouseY = y;
-			m_firstMouse = false;
-			return;
-		}
+		if (m_rightDown && !isButtonHeld(1)) m_rightDown = false;
+		if (m_middleDown && !isButtonHeld(2)) m_middleDown = false;
+		if (m_isOrbiting && !isButtonHeld(0)) m_isOrbiting = false;
 
-		if (m_skipNextMove)
-		{
-			m_skipNextMove = false;
-			m_lastMouseX = x;
-			m_lastMouseY = y;
-			return;
-		}
+		const bool dragging =
+			(m_rightDown && !m_altDown) || m_middleDown || m_isOrbiting;
+		if (!dragging) { unlockCursor(); return; }
+		if (!m_cursorLocked) { lockCursor(); return; }
 
-		float dx = x - m_lastMouseX;
-		float dy = y - m_lastMouseY;
-		m_lastMouseX = x;
-		m_lastMouseY = y;
+		POINT p;
+		if (!GetCursorPos(&p)) return;
+		const float dx = static_cast<float>(p.x - m_anchorX);
+		const float dy = static_cast<float>(p.y - m_anchorY);
+		if (dx == 0.0f && dy == 0.0f) return;
 
-		if (m_cursorLocked)
-		{
-			dx = std::clamp(dx, -50.0f, 50.0f);
-			dy = std::clamp(dy, -50.0f, 50.0f);
-		}
+		SetCursorPos(m_anchorX, m_anchorY);
+		applyDrag(dx, dy);
+	}
 
-
+	void CameraController::applyDrag(float dx,float dy)
+	{
 		if (m_rightDown && !m_altDown)
 		{
 			m_camera.setYaw(m_camera.getYaw() - dx * rotSpeed);

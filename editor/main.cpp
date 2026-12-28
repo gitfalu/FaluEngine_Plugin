@@ -178,15 +178,6 @@ public:
             m_hierarchy.clearSelected();
             });
 
-        FaluEngine::EventBus::get().subscribe<FaluEngine::MouseMovedEvent>(
-            [this](const FaluEngine::MouseMovedEvent& e) {
-                if (!m_cameraCtrl) return;
-                if (m_sceneView.isFocused())
-                    m_cameraCtrl->onMouseMove(e.x, e.y);
-                else
-                    m_cameraCtrl->resetMouseState();
-        });
-
         FaluEngine::EventBus::get().subscribe<FaluEngine::MouseButtonPressedEvent>(
             [this](const FaluEngine::MouseButtonPressedEvent& e) {
                 if (m_cameraCtrl && m_sceneView.isFocused())
@@ -302,8 +293,11 @@ public:
 
         m_fps = 1.0f / (deltaTime > 0.0f ? deltaTime : 1.0f);
 
-        if (m_cameraCtrl && m_sceneView.isFocused())
-            m_cameraCtrl->onUpdate(deltaTime);
+        if (m_cameraCtrl)
+        {
+            if (m_sceneView.isFocused()) m_cameraCtrl->onUpdate(deltaTime);
+            else m_cameraCtrl->resetMouseState();
+        }
 
         // F key focus
         auto& input = FaluEngine::InputManager::get();
@@ -709,12 +703,29 @@ public:
                 renderer, renderer->getDevice(),
                 localX, localY,
                 m_sceneView.getWidth(), m_sceneView.getHeight(),
-                ImGui::IsMouseDown(ImGuiMouseButton_Left),
+                ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt,
                 ImGui::GetIO().KeyShift,
                 ImGui::GetIO().DeltaTime
             );
         }
         m_sceneView.drawTerrainBrush(renderer);
+
+        if (m_cameraCtrl && m_sceneView.isFocused() && m_cameraCtrl->isRightHeld())
+        {
+            char text[64];
+            std::snprintf(text, sizeof(text), "%s: %.1f", TR("Camera Speed"),m_cameraCtrl->moveSpeed);
+
+            const ImVec2 pos(m_sceneView.getImagePosX() + 8.0f, m_sceneView.getImagePosY() + 8.0f);
+            const ImVec2 size = ImGui::CalcTextSize(text);
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            drawList->AddRectFilled(
+                ImVec2(pos.x - 4.0f, pos.y - 2.0f),
+                ImVec2(pos.x + size.x + 4.0f, pos.y + size.y + 2.0f),
+                IM_COL32(0, 0, 0, 160), 3.0f
+            );
+            drawList->AddText(pos, IM_COL32_WHITE, text);
+        }
+
         m_sceneView.endFrame();
 
         // GameView

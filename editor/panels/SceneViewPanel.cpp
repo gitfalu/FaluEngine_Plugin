@@ -187,7 +187,9 @@ namespace Editor
 
 		if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) 
 		{
-			m_clickPending = inImage && ImGui::IsWindowHovered() && !toolBusy;
+			// Alt+左はカメラ回転
+			m_clickPending = inImage && ImGui::IsWindowHovered() && !toolBusy &&
+				!ImGui::GetIO().KeyAlt;
 			m_clickStart = mouse;
 		}
 
