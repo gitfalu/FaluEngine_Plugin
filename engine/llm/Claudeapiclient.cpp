@@ -10,7 +10,8 @@ namespace FaluEngine
 {
 	namespace 
 	{
-		constexpr wchar_t kHost[] = L"localhost";
+		constexpr wchar_t kHost[] = L"api.anthropic.com";
+		// constexpr wchar_t kHost[] = L"localhost";
 		constexpr wchar_t kPath[] = L"/v1/messages";
 		constexpr wchar_t kAnthropicVersion[] = L"2023-06-01";
 
@@ -134,7 +135,8 @@ namespace FaluEngine
 			WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
 			WINHTTP_NO_PROXY_NAME,
 			WINHTTP_NO_PROXY_BYPASS,
-			0
+			WINHTTP_FLAG_SECURE
+			// 0
 		);
 
 		if (!hSession)
@@ -149,7 +151,8 @@ namespace FaluEngine
 		WinHttpSetTimeouts(hSession, 0, 60000, 30000, static_cast<int>(responseTimeoutMs));
 		WinHttpSetOption(hSession, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &responseTimeoutMs, sizeof(responseTimeoutMs));
 
-		HINTERNET hConnect = WinHttpConnect(hSession, kHost, 11434, 0);
+		HINTERNET hConnect = WinHttpConnect(hSession, kHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
+		// HINTERNET hConnect = WinHttpConnect(hSession, kHost, 11434, 0);
 		if (!hConnect)
 		{
 			response.error = "ClaudeApiClient: WinHttpConnect failed.";
