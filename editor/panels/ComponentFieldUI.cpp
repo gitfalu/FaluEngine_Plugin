@@ -75,7 +75,7 @@ namespace Editor
 			const ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
 			if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(payloadType, flags))
 			{
-				if (acceptable)
+				if (acceptable && acceptable(pl))
 				{
 					ImGui::GetWindowDrawList()->AddRect(rmin, rmax, IM_COL32(120, 200, 255, 255), 2.0f, 0, 2.0f);
 					if (pl->IsDelivery()) onDrop(pl);
@@ -471,7 +471,7 @@ namespace Editor
 			}
 			ImGui::SameLine(0.0f, spacing);
 			if (count <= minCount) ImGui::BeginDisabled();
-			if (ImGui::Button("-##pop", ImVec2(btnW, 0.0f)) && count < minCount) { f.vecErase(p, count - 1); changed = true; }
+			if (ImGui::Button("-##pop", ImVec2(btnW, 0.0f)) && count > minCount) { f.vecErase(p, count - 1); changed = true; }
 			if (count <= minCount) ImGui::EndDisabled();
 
 			if (moveFrom >= 0 && moveTo >= 0 && moveFrom != moveTo)
