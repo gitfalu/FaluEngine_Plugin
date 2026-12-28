@@ -11,13 +11,13 @@ namespace Editor
 {
 	void GameViewPanel::beginFrame()
 	{
-		if (m_settingsLoaded)
+		if (!m_settingsLoaded)
 		{
 			m_settingsLoaded = true;
 			auto& s = EditorSettings::get();
 			m_preset = std::clamp(s.getGameViewPreset(), 0, kGameViewPresetCount - 1);
-			m_customWidth = s.getGameViewCustomWidth();
-			m_customHeight = s.getGameViewCustomHeight();
+			m_customWidth = std::clamp(s.getGameViewCustomWidth(), 16, 8192);
+			m_customHeight = std::clamp(s.getGameViewCustomHeight(), 16, 8192);
 		}
 
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.0f,0.0f });
@@ -73,7 +73,10 @@ namespace Editor
 			if (ImGui::InputInt2("##gameViewCustom", size))
 			{
 				m_customWidth = std::clamp(size[0], 16, 8192);
-				m_customHeight = std::clamp(size[0], 16, 8192);
+				m_customHeight = std::clamp(size[1], 16, 8192);
+			}
+			if(ImGui::IsItemDeactivatedAfterEdit())
+			{
 				changed = true;
 			}
 		}
