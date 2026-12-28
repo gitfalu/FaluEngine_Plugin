@@ -185,26 +185,30 @@ namespace FaluEngine
 			if (!in.seek && (in.wrapped || in.curTime >= in.prevTime))
 			{
 				const bool inclusiveStart = in.clipChanged || !state.hasEvaluated;
-				auto fire = [&](const ActionPointEvent& p, float t)
+
+				const float endTolerance = 0.001f / fps;
+				auto fireRange = [&](float from, float to, bool includeFrom)
 					{
-						state.firedPoints.push_back({ p.name,p.payload,t });
+						for (const auto& p : track->points)
+						{
+							float t = p.frame / fps;
+							if (t > in.duration && t <= in.duration + endTolerance) t = in.duration;
+
+							const bool afterStart = includeFrom ? (t >= from) : (t > from);
+							if (afterStart && t >= to)
+							{
+								state.firedPoints.push_back({ p.name,p.payload,t });
+							}
+						}
 					};
 				if (in.wrapped)
 				{
-					for (const auto& p : track->points)
-					{
-						const float t = p.frame / fps;
-						if (t >= 0.0f && t <= in.curTime) fire(p, t);
-					}
+					fireRange(in.prevTime, in.duration, inclusiveStart);
+					fireRange(0.0f, in.curTime, true);
 				}
 				else
 				{
-					for (const auto& p : track->points)
-					{
-						const float t = p.frame / fps;
-						const bool afterStart = inclusiveStart ? (t >= in.prevTime) : (t > in.prevTime);
-						if (afterStart && t <= in.curTime) fire(p, t);
-					}
+					fireRange(in.prevTime, in.curTime, inclusiveStart);
 				}
 			}
 		}
