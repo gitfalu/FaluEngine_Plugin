@@ -135,8 +135,8 @@ namespace FaluEngine
 			}
 			case ColliderShape::Cylinder:
 			{
-				const float r = (std::max)(rb.radius * (std::max)(s.z, s.z), 0.01f);
-				const float halfH = (std::max)(rb.height * 0.5f + s.y, 0.01f);
+				const float r = (std::max)(rb.radius * (std::max)(s.x, s.z), 0.01f);
+				const float halfH = (std::max)(rb.height * 0.5f * s.y, 0.01f);
 				const float convexRadius = (std::min)(0.05f, 0.5f * (std::min)(r, halfH));
 				shape = new JPH::CylinderShape(halfH, r, convexRadius);
 				break;
