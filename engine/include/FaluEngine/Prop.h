@@ -61,7 +61,7 @@ namespace FaluEngine
 		case FaluEngine::AssetKind::Mesh:
 			return ext == ".obj" || ext == ".fbx" || ext == ".gltf" || ext == ".glb";
 		case FaluEngine::AssetKind::Texture:
-			return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".dds" || ext == ".tga" || ext == ".bmp" || ext == "hdr";
+			return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".dds" || ext == ".tga" || ext == ".bmp" || ext == ".hdr";
 		case FaluEngine::AssetKind::Material:
 			return ext == ".mat";
 		case FaluEngine::AssetKind::Prefab:

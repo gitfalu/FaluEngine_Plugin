@@ -35,6 +35,9 @@ namespace FaluEngine
 
 		void setupTransform(ComponentBuilder<TransformComponent>& b)
 		{
+			b.order(0).hideFromMenu().notRemovable();
+			b.field("position", &TransformComponent::position, A::Range(0, 0, 0.1f), "Position");
+
 			b.property<glm::vec3>("rotationEuler",
 				[](TransformComponent& t) { return t.getEulerDegrees(); },
 				[](TransformComponent& t, const glm::vec3& v) { t.setRotationEuler(v); },
@@ -76,7 +79,7 @@ namespace FaluEngine
 
 		void setupCamera(ComponentBuilder<CameraComponent>& b)
 		{
-			b.order(20).menuName("Camear Component");
+			b.order(20).menuName("Camera Component");
 			b.property<float>("fovDeg",
 				[](CameraComponent& c) { return c.camera.getFovDeg(); },
 				[](CameraComponent& c, const float& v) {

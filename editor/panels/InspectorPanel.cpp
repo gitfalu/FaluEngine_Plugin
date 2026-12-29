@@ -426,8 +426,8 @@ namespace Editor
 	{
 		auto& rt = scene->registry().get<FaluEngine::RectTransformComponent>(entity);
 		ImGui::Separator();
-		ImGui::TextDisabled(TR("Comuted Position: (%.1f,%.1f)"), rt.computedPosition.x, rt.computedPosition.y);
-		ImGui::TextDisabled(TR("Comuted Size: (%.1f,%.1f)"), rt.computedSize.x, rt.computedSize.y);
+		ImGui::TextDisabled(TR("Computed Position: (%.1f,%.1f)"), rt.computedPosition.x, rt.computedPosition.y);
+		ImGui::TextDisabled(TR("Computed Size: (%.1f,%.1f)"), rt.computedSize.x, rt.computedSize.y);
 	}
 
 	void InspectorPanel::drawSpriteAnimatorExtra(FaluEngine::Scene* scene, entt::entity entity)
