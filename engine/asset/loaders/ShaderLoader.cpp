@@ -114,7 +114,9 @@ namespace FaluEngine
 				if (sep == std::string::npos)return std::shared_ptr<ShaderAsset>();
 				std::string vsPath = key.substr(0, sep);
 				std::string psPath = key.substr(sep + 1);
-				return loadeShader(vsPath, psPath, device);
+				// Ž¸”sŽž‚Ínullptr‚ð•Ô‚µAC³‚³‚ê‚½‚ç“Ç‚Ý’¼‚¹‚é‚æ‚¤‚É
+				auto shader = loadeShader(vsPath, psPath, device);
+				return shader->valid ? shader : nullptr;
 			});
 	}
 }

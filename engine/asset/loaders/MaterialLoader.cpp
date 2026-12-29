@@ -125,7 +125,9 @@ namespace FaluEngine
 	{
 		AssetManager::get().registerLoader<MaterialAsset>(
 			[](const std::string& path) {
-				return loadMaterial(path);
+				// Ž¸”sŽž‚Ínullptr‚ð•Ô‚µAssetManager‚ÉŽ¸”s‚Ìî•ñ‚ð‹L˜^‚³‚¹‚é
+				auto material = loadMaterial(path);
+				return material->valid ? material : nullptr;
 			});
 	}
 
