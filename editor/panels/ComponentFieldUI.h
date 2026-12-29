@@ -42,25 +42,8 @@ namespace Editor
 	bool canRemoveComponent(FaluEngine::Scene* scene, entt::entity entity, 
 		entt::id_type typeId, const char* label);
 
-	/// @brief 登録済みコンポーネントのうちskip対象でないものを自動UIで描画する
+	/// @brief 追加メニューを描画する
 	/// @param scene 
 	/// @param entity 
-	/// @param skip 
-	void drawRegistryComponents(FaluEngine::Scene* scene, entt::entity entity,
-		const std::function<bool(entt::id_type)>& skip);
-
-	/// @brief 追加メニューの１項目の内容
-	struct AddMenuEntry
-	{
-		std::string category;
-		std::string name;
-		bool added = false; // 追加済みなら表示しない
-		std::function<void()> add;
-	};
-
-	/// @brief 追加メニュー(検索窓付き)
-	/// @param scene 
-	/// @param entity 
-	void drawAddMenu(FaluEngine::Scene* scene, entt::entity entity,
-		const std::vector<AddMenuEntry>& builtins);
+	void drawAddMenu(FaluEngine::Scene* scene, entt::entity entity);
 }

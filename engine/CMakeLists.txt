@@ -173,6 +173,7 @@ falu_add_engine_module(FaluScene
 
         replay/ReplayRecorder.cpp
 
+        scene/BuiltinRegistration.cpp
         scene/CameraController.cpp
         scene/Component.cpp
         scene/ComponentRegistry.cpp

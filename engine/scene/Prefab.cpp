@@ -24,7 +24,7 @@ namespace FaluEngine
 	namespace fs = std::filesystem;
 
 	FALU_REGISTER_COMPONENT(PrefabInstanceComponent, "prefabInstance", "Prefab Instance", "Internal",
-		[](ComponentBuilder<PrefabInstanceComponent>& b) { b.hideFromMenu(); });
+		[](ComponentBuilder<PrefabInstanceComponent>& b) { b.hideFromMenu(); b.hideFromInspector(); });
 
 	namespace
 	{

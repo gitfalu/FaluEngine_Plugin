@@ -26,7 +26,10 @@ namespace FaluEngine
 				return;
 			}
 		}
-		m_descs.push_back(std::move(desc));
+		// 静的初期化の順序はファイル間で不安定なのでorderで並びを固定
+		const auto pos = std::upper_bound(m_descs.begin(), m_descs.end(), desc.order,
+			[](int order, const ComponentDesc& d) { return order < d.order; });
+		m_descs.insert(pos, std::move(desc));
 	}
 
 	void ComponentRegistry::unregisterByOwner(void* owner)

@@ -4,6 +4,7 @@
 #include "FaluEngine/Component.h"
 #include "FaluEngine/Entity.h"
 #include "core/PathResolver.h"
+#include "asset/loaders/PrimitiveMeshBuilder.h"
 #include "FaluEngine/Localization.h"
 #include "scene/SceneManager.h"
 #include "core/Logger.h"
@@ -117,6 +118,13 @@ namespace Editor
 		return out;
 	}
 
+	static bool isMissingAsset(const std::string& path)
+	{
+		if (path.empty() || isBuiltinMeshPath(path)) return false;
+		std::error_code ec;
+		return !std::filesystem::exists(PathResolver::resolve(path), ec);
+	}
+
 	static bool drawAssetField(const char* label, AssetKind kind, AssetRef& ref)
 	{
 		bool changed = false;
@@ -126,9 +134,10 @@ namespace Editor
 		const std::string shown = has ? std::filesystem::path(ref.path).filename().string()
 			: std::string(TR("(None)")) + " (" + assetKindName(kind) + ")";
 
-		auto r = drawRefRow(label, shown, has ? ref.path : std::string(), false, "ASSET_PATH",
+		const bool missing = isMissingAsset(ref.path);
+		auto r = drawRefRow(label, shown, missing ? "File not found: " + ref.path : ref.path,missing, "ASSET_PATH",
 			[&](const ImGuiPayload* pl) {return assetKindMatches(kind, static_cast<const char*>(pl->Data)); },
-			[&](const ImGuiPayload* pl) {ref.path = static_cast<const char*>(pl->Data); changed = true; },
+			[&](const ImGuiPayload* pl) {ref.path = PathResolver::normalizeAssetPath(static_cast<const char*>(pl->Data)); changed = true; },
 			has);
 		if (r.cleared) { ref.path.clear(); changed = true; }
 
@@ -137,6 +146,14 @@ namespace Editor
 		if (r.openPicker)
 		{
 			s_assets = scanAssets(kind);
+			// 組み込みプリミティブはファイルが無いので一覧に足す
+			if (kind == AssetKind::Mesh)
+			{
+				for (PrimitiveType t : {PrimitiveType::Cube, PrimitiveType::Sphere, PrimitiveType::Capsule,
+					PrimitiveType::Cylinder, PrimitiveType::Plane})
+					s_assets.push_back(builtinMeshPath(t));
+			}
+
 			s_filter[0] = '\0';
 			ImGui::OpenPopup("##assetPicker");
 		}
@@ -233,13 +250,38 @@ namespace Editor
 		return changed;
 	}
 
+	static bool drawEnumField(const char* label, const std::vector<EnumOption>& options, int& value)
+	{
+		const char* current = "-";
+		for (const auto& o : options)
+			if (o.value == value) current = o.label;
+
+		bool changed = false;
+		if (ImGui::BeginCombo(label, current))
+		{
+			for (const auto& o : options)
+			{
+				if (ImGui::Selectable(o.label, o.value == value) && o.value != value)
+				{
+					value = o.value;
+					changed = true;
+				}
+			}
+			ImGui::EndCombo();
+		}
+
+		return changed;
+	}
+
 	static bool drawOneField(const FieldDesc& f, void* p)
 	{
 		bool changed = false;
 		const FieldAttr& a = f.attr;
 		const bool ranged = a.min < a.max;
-		const std::string label = prettify(f.name);
+		const std::string label = f.label.empty() ? prettify(f.name) : f.label;
 		const char* lbl = TR(label.c_str());
+		const float lo = ranged ? a.min : 0.0f;
+		const float hi = ranged ? a.max : 0.0f;
 
 		if (a.readOnly) ImGui::BeginDisabled();
 		switch (f.type)
@@ -248,6 +290,8 @@ namespace Editor
 			changed |= ImGui::Checkbox(lbl, static_cast<bool*>(p));
 			break;
 		case FieldType::Int:
+			if (!f.options.empty()) { changed |= drawEnumField(lbl, f.options, *static_cast<int*>(p)); break; }
+			if (a.slider && ranged) { changed |= ImGui::SliderInt(lbl, static_cast<int*>(p), (int)a.min, (int)a.max); break; }
 			if (a.items) { changed |= ImGui::Combo(lbl, static_cast<int*>(p), a.items); break; }
 			changed |= ImGui::DragInt(lbl, static_cast<int*>(p), a.speed > 0 ? a.speed : 1.0f,
 				ranged ? (int)a.min : 0, ranged ? (int)a.max : 0);
@@ -264,20 +308,23 @@ namespace Editor
 			break;
 		}
 		case FieldType::Float:
-			changed |= ImGui::DragFloat(lbl, static_cast<float*>(p),
-				a.speed > 0 ? a.speed : (ranged ? (a.max - a.min) / 200.0f : 0.01f),
-				a.min, ranged ? a.max : 0.0f);
+			if (a.slider && ranged)
+				changed |= ImGui::SliderFloat(lbl, static_cast<float*>(p), a.min, a.max, a.format ? a.format : "%.3f");
+			else
+				changed |= ImGui::DragFloat(lbl, static_cast<float*>(p),
+					a.speed > 0 ? a.speed : (ranged ? (a.max - a.min) / 200.0f : 0.01f),
+					a.min, ranged ? a.max : 0.0f, a.format ? a.format : "%.3f");
 			break;
 		case FieldType::Vec2:
-			changed |= ImGui::DragFloat2(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f);
+			changed |= ImGui::DragFloat2(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
 			break;
 		case FieldType::Vec3:
 			changed |= a.color ? ImGui::ColorEdit3(lbl, static_cast<float*>(p))
-				: ImGui::DragFloat3(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f);
+				: ImGui::DragFloat3(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
 			break;
 		case FieldType::Vec4:
 			changed |= a.color ? ImGui::ColorEdit4(lbl, static_cast<float*>(p))
-				: ImGui::DragFloat4(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f);
+				: ImGui::DragFloat4(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
 			break;
 		case FieldType::Asset:
 			changed |= drawAssetField(lbl, a.assetKind, *static_cast<AssetRef*>(p));
@@ -288,6 +335,13 @@ namespace Editor
 		case FieldType::String:
 		{
 			auto& str = *static_cast<std::string*>(p);
+			// アセットの種類が指定された文字列は参照ランにする
+			if (a.assetKind != AssetKind::Any)
+			{
+				AssetRef ref(str);
+				if (drawAssetField(lbl, a.assetKind, ref)) { str = ref.path; changed = true; }
+				break;
+			}
 			char buf[512];
 			strncpy_s(buf, str.c_str(), sizeof(buf));
 			if (ImGui::InputText(lbl, buf, sizeof(buf))) { str = buf; changed = true; }
@@ -572,6 +626,7 @@ namespace Editor
 		for (auto& f : fields)
 		{
 			if (f.attr.hidden) continue;
+			if (f.visibleIf && !f.visibleIf(base)) continue;
 			if (!sameGroup(f.attr.group, openGroup))
 			{
 				if (openGroup && groupOpen) ImGui::TreePop();
@@ -583,8 +638,19 @@ namespace Editor
 			if (openGroup && !groupOpen) continue;
 
 			ImGui::PushID(f.name.c_str());
-			changed |= drawField(f, fieldPtr(f, base));
+			bool edited = false;
+			if (f.getter)
+			{
+				alignas(16) unsigned char buf[kPropertyBufferSize] = {};
+				f.getter(base, buf);
+				edited = drawField(f, buf);
+				if (edited) f.setter(base, buf);
+			}
+			else edited = drawField(f, fieldPtr(f, base));
 			ImGui::PopID();
+
+			if (edited && f.onChanged) f.onChanged(base);
+			changed |= edited;
 		}
 		if (openGroup && groupOpen) ImGui::TreePop();
 
@@ -606,37 +672,18 @@ namespace Editor
 		return true;
 	}
 
-	void drawRegistryComponents(FaluEngine::Scene* scene, entt::entity entity, const std::function<bool(entt::id_type)>& skip)
+	namespace
 	{
-		auto& reg = scene->registry();
-		for (auto& d : ComponentRegistry::get().all())
+		struct AddMenuEntry
 		{
-			if (skip && skip(d.typeId)) continue;
-			if (!d.has(reg, entity)) continue;
-
-			ImGui::PushID(static_cast<int>(d.typeId));
-			bool keepOpen = true;
-			const bool opened = ImGui::CollapsingHeader(TR(d.displayName.c_str()), &keepOpen,
-				ImGuiTreeNodeFlags_DefaultOpen);
-			if (!keepOpen)
-			{
-				if (canRemoveComponent(scene, entity, d.typeId, d.displayName.c_str()))
-				{
-					d.remove(reg, entity);
-					SceneManager::get().markDirty();
-				}
-			}
-			else if (opened)
-			{
-				if (drawComponentFields(d, d.getRaw(reg, entity)))
-					SceneManager::get().markDirty();
-			}
-			ImGui::PopID();
-		}
+			std::string category;
+			std::string name;
+			bool added = false; // 追加済みなら表示しない
+			std::function<void()> add;
+		};
 	}
 
-	void drawAddMenu(FaluEngine::Scene* scene, entt::entity entity,
-		const std::vector<AddMenuEntry>& builtins)
+	void drawAddMenu(FaluEngine::Scene* scene, entt::entity entity)
 	{
 		auto& reg = scene->registry();
 		static char search[64] = {};
@@ -652,10 +699,9 @@ namespace Editor
 		for (auto& d : ComponentRegistry::get().all())
 		{
 			if (!d.showInMenu) continue;
-			entries.push_back({ d.category,d.displayName,d.has(reg,entity),
+			entries.push_back({ d.category,d.menuName.empty() ? d.displayName : d.menuName,d.has(reg,entity),
 				[scene,entity,&d]() {ComponentRegistry::get().addComponent(*scene,entity,d); } });
 		}
-		entries.insert(entries.end(), builtins.begin(), builtins.end());
 
 		auto lower = [](std::string s) 
 			{ 

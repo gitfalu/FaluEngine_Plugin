@@ -61,7 +61,7 @@ namespace FaluEngine
 		case FaluEngine::AssetKind::Mesh:
 			return ext == ".obj" || ext == ".fbx" || ext == ".gltf" || ext == ".glb";
 		case FaluEngine::AssetKind::Texture:
-			return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".dds" || ext == ".tga" || ext == ".bmp";
+			return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".dds" || ext == ".tga" || ext == ".bmp" || ext == "hdr";
 		case FaluEngine::AssetKind::Material:
 			return ext == ".mat";
 		case FaluEngine::AssetKind::Prefab:
@@ -91,6 +91,8 @@ namespace FaluEngine
 		const char* tooltip = nullptr;
 		const char* group = nullptr;
 		const char* items = nullptr;
+		const char* format = nullptr;
+		bool slider = false;
 		bool hidden = false;
 		bool flatten = false;
 
@@ -107,10 +109,15 @@ namespace FaluEngine
 		static FieldAttr MinCount(uint32_t n) { FieldAttr a; a.minCount = n; return a; }
 		static FieldAttr Asset(AssetKind k) { FieldAttr a; a.assetKind = k; return a; }
 
+		FieldAttr Format(const char* f) const { FieldAttr a = *this; a.format = f; return a; }
+		FieldAttr Slider() const { FieldAttr a = *this; a.slider = true; return a; }
 		FieldAttr Grouped(const char* g) const { FieldAttr a = *this; a.group = g; return a; }
 		FieldAttr Tip(const char* t)const { FieldAttr a = *this; a.tooltip = t; return a; }
 		FieldAttr WithCombo(const char* i) const { FieldAttr a = *this; a.items = i; return a; }
 	};
+
+	/// @brief 列挙型の選択肢
+	struct EnumOption { int value; const char* label; };
 
 	struct FieldDesc
 	{
@@ -133,7 +140,18 @@ namespace FaluEngine
 		std::function<void(void*)> vecAddDefault;
 
 		std::vector<FieldDesc> children;
+
+		std::string label;
+		std::vector<EnumOption> options;
+
+		std::function<void(void*, void*)> getter;
+		std::function<void(void*, const void*)> setter;
+		
+		std::function<bool(const void*)> visibleIf;
+		std::function<void(void*)> onChanged;
 	};
+	/// @brief 値を一時的に置く領域の大きさ
+	inline constexpr std::size_t kPropertyBufferSize = 16;
 
 	inline void* fieldPtr(const FieldDesc& f, void* base) { return static_cast<char*>(base) + f.offset; }
 		

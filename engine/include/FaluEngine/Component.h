@@ -154,6 +154,9 @@ struct ScriptComponent {
 
     FALU_SCENE_API ScriptComponent();
     FALU_SCENE_API ~ScriptComponent();
+
+    FALU_SCENE_API ScriptComponent(ScriptComponent&&) noexcept;
+    FALU_SCENE_API ScriptComponent& operator=(ScriptComponent&&) noexcept;
 };
 
 struct NativeScriptComponent

@@ -90,6 +90,14 @@ namespace FaluEngine
 		if (!out.is_object()) out = json::object();
 		for (auto& f : fields)
 		{
+			if (f.getter)
+			{
+				alignas(16) unsigned char buf[kPropertyBufferSize] = {};
+				f.getter(base, buf);
+				out[f.name] = elementToJson(f, buf);
+				continue;
+			}
+
 			void* p = fieldPtr(f, base);
 			if (f.isVector)
 			{
@@ -117,6 +125,17 @@ namespace FaluEngine
 		if (!in.is_object()) return;
 		for (auto& f : fields)
 		{
+			if (f.getter)
+			{
+				auto it = in.find(f.name);
+				if (it == in.end()) continue;
+				alignas(16) unsigned char buf[kPropertyBufferSize] = {};
+				f.getter(base, buf);
+				elementFromJson(f, buf, *it);
+				f.setter(base, buf);
+				continue;
+			}
+
 			void* p = fieldPtr(f, base);
 			if (f.type == FieldType::Struct && f.attr.flatten && !f.isArray)
 			{
@@ -151,7 +170,7 @@ namespace FaluEngine
 	{
 		for (auto& f : fields)
 		{
-			if (f.type != FieldType::Entity && f.type != FieldType::Struct) continue;
+			if (f.getter || (f.type != FieldType::Entity && f.type != FieldType::Struct)) continue;
 			void* p = fieldPtr(f, base);
 			auto remapOne = [&](void* elem)
 				{
