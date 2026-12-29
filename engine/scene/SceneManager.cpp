@@ -1,6 +1,7 @@
 #include "SceneManager.h"
 #include "SceneSerializer.h"
 #include "core/PathResolver.h"
+#include "physics/PhysicsSystem.h"
 #include <algorithm>
 
 namespace FaluEngine
@@ -11,6 +12,10 @@ namespace FaluEngine
 		return instance;
 	}
 
+	void SceneManager::releaseActivePhysics()
+	{
+		PhysicsSystem::get().unregisterScene(*m_active);
+	}
 
 	void SceneManager::loadSceneFromFile(const std::string& path)
 	{

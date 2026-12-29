@@ -25,6 +25,7 @@
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -382,7 +383,21 @@ namespace FaluEngine
 	{
 		if (!m_initialized) return;
 
-		scene.updateWorldMatrices();
+		if (addBodies(scene, true) > 0)
+			m_physicsSystem->OptimizeBroadPhase();
+	}
+
+	void PhysicsSystem::registerPendingBodies(Scene& scene)
+	{
+		if (!m_initialized) return;
+
+		addBodies(scene, false);
+	}
+
+	int PhysicsSystem::addBodies(Scene& scene,bool retryFailed)
+	{
+		int added = 0;
+		bool worldMatricesFresh = false;
 
 		auto& bodyInterface = m_physicsSystem->GetBodyInterface();
 		auto& reg = scene.registry();
@@ -393,12 +408,40 @@ namespace FaluEngine
 			auto& rb = view.get<RigidbodyComponent>(entity);
 			auto& transform = view.get<TransformComponent>(entity);
 
-			if (rb.registered) continue;
+			const bool changed = rb.settings() != rb.appliedSettings;
+			if (rb.registered && (retryFailed || !changed)) continue;
+
+			if(!retryFailed && ((rb.registerFailed && !changed) ||
+				(rb.shape == ColliderShape::HeightField && !rb.heightFieldData))) continue;
+
+			bool keepVelocity = false;
+			JPH::Vec3 linearVelocity = JPH::Vec3::sZero();
+			JPH::Vec3 angularVelocity = JPH::Vec3::sZero();
+			if (rb.registered)
+			{
+				if (rb.appliedSettings.bodyTyoe != BodyType::Static)
+				{
+					bodyInterface.GetLinearAndAngularVelocity(rb.bodyID, linearVelocity, angularVelocity);
+					keepVelocity = true;
+				}
+				destroyBody(rb);
+			}
+
+			if (!worldMatricesFresh)
+			{
+				scene.updateWorldMatrices();
+				worldMatricesFresh = true;
+			}
 
 			const WorldPose world = decomposeWorld(transform.worldMatrix);
 
 			JPH::RefConst<JPH::Shape> shape = createColliderShape(reg, entity, rb, world.scale);
-			if (!shape) continue;
+			if (!shape)
+			{
+				rb.registerFailed = true;
+				rb.appliedSettings = rb.settings();
+				continue;
+			}
 			// 地形は常にstaticの状態
 			if (rb.shape == ColliderShape::HeightField)
 			{
@@ -456,15 +499,29 @@ namespace FaluEngine
 				static_cast<uint64_t>(
 					static_cast<uint32_t>(entity));
 
-			rb.bodyID = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::Activate);
+			const JPH::BodyID bodyID = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::Activate);
+			if (bodyID.IsInvalid())
+			{
+				LOG_WARN("PhysicsSystem: failed to create body (maxBodies reached?)");
+				rb.registerFailed = true;
+				rb.appliedSettings = rb.settings();
+				continue;
+			}
+			rb.bodyID = bodyID;
 			rb.registered = true;
+			rb.registerFailed = false;
+			rb.appliedSettings = rb.settings();
+			++added;
+
+			if (keepVelocity && rb.bodyType != BodyType::Static)
+				bodyInterface.SetLinearAndAngularVelocity(bodyID, linearVelocity, angularVelocity);
 
 			m_bodyOwners[rb.bodyID.GetIndexAndSequenceNumber()] = BodyOwner{ &scene,entity };
 
 			LOG_TRACE("PhysicsSystem: registered body for entity");
 		}
 
-		m_physicsSystem->OptimizeBroadPhase();
+		return added;
 	}
 
 	void PhysicsSystem::removeBodyBookkeeping(uint32_t bodyKey)
@@ -477,22 +534,40 @@ namespace FaluEngine
 		}
 	}
 
+	void PhysicsSystem::destroyBody(RigidbodyComponent& rb)
+	{
+		auto& bodyInterface = m_physicsSystem->GetBodyInterface();
+
+		JPH::AABox bounds = bodyInterface.GetTransformedShape(rb.bodyID).GetWorldSpaceBounds();
+		bounds.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+
+		removeBodyBookkeeping(rb.bodyID.GetIndexAndSequenceNumber());
+		bodyInterface.RemoveBody(rb.bodyID);
+		bodyInterface.DestroyBody(rb.bodyID);
+		rb.registered = false;
+
+		bodyInterface.ActivateBodiesInAABox(bounds, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter());
+	}
+
+	void PhysicsSystem::onRigidbodyDestroyed(entt::registry& registry, entt::entity entity)
+	{
+		auto& physics = get();
+		if (!physics.m_initialized) return;
+
+		auto& rb = registry.get<RigidbodyComponent>(entity);
+		if (rb.registered) physics.destroyBody(rb);
+	}
+
 	void PhysicsSystem::unregisterScene(Scene& scene)
 	{
 		if (!m_initialized) return;
 
-		auto& bodyInterface = m_physicsSystem->GetBodyInterface();
 		auto view = scene.registry().view<RigidbodyComponent>();
 
 		for(auto entity : view)
 		{ 
 			auto& rb = view.get<RigidbodyComponent>(entity);
-			if (!rb.registered) continue;
-
-			removeBodyBookkeeping(rb.bodyID.GetIndexAndSequenceNumber());
-			bodyInterface.RemoveBody(rb.bodyID);
-			bodyInterface.DestroyBody(rb.bodyID);
-			rb.registered = false;
+			if (rb.registered) destroyBody(rb);
 		}
 		// 残っている未処理イベントは破棄
 		if (m_contactListener) m_contactListener->clear();
@@ -502,15 +577,8 @@ namespace FaluEngine
 	{
 		if (!m_initialized) return;
 
-		auto& bodyInterface = m_physicsSystem->GetBodyInterface();
-		
 		auto& rb = entity.getComponent<RigidbodyComponent>();
-		if (!rb.registered) return;
-
-		removeBodyBookkeeping(rb.bodyID.GetIndexAndSequenceNumber());
-		bodyInterface.RemoveBody(rb.bodyID);
-		bodyInterface.DestroyBody(rb.bodyID);
-		rb.registered = false;
+		if (rb.registered) destroyBody(rb);
 	}
 
 	void PhysicsSystem::syncKinematicBodies(Scene& scene, float deltaTime)

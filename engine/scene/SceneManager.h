@@ -52,6 +52,8 @@ public:
 		std::string fromName = m_active ? m_active->getName() : "none";
 		
 		if (m_active)m_active->onExit();
+		// 別のシーンへ移る際に前シーンのBodyを残さない
+		if (m_active && m_active != it->second) releaseActivePhysics();
 		m_active = it->second;
 		m_active->onEnter();
 
@@ -107,6 +109,8 @@ public:
 	[[nodiscard]] bool isDirty() const noexcept { return m_dirty; }
 
 private:
+	void releaseActivePhysics();
+
 	std::function<bool()> m_updateGate;
 	[[nodiscard]] bool shouldUpdate() const
 	{

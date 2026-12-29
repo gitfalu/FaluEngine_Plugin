@@ -41,6 +41,8 @@ namespace FaluEngine {
 
 Scene::Scene(std::string name) : m_name(std::move(name)) {
     LOG_INFO("Scene created: '{}'", m_name);
+    // どこから削除されてもしっかりBodyを解放されるようにする
+    m_registry.on_destroy<RigidbodyComponent>().connect<&PhysicsSystem::onRigidbodyDestroyed>();
 }
 Scene::~Scene() {
     LOG_INFO("Scene destroyed: '{}'", m_name);
@@ -125,6 +127,8 @@ void Scene::onUpdate(float deltaTime) {
     FALU_PROFILE_BEGIN(profPhysics, "Physics");
     {
         auto& physics = PhysicsSystem::get();
+
+        physics.registerPendingBodies(*this);
         const bool hasBodies = physics.hasBodies();
         if (hasBodies) physics.syncKinematicBodies(*this, deltaTime);
         physics.step(deltaTime);

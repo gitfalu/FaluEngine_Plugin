@@ -17,6 +17,7 @@
 namespace FaluEngine {
 
 	class Scene;
+	struct RigidbodyComponent;
 
 	struct QueryOptions
 	{
@@ -57,6 +58,15 @@ namespace FaluEngine {
 		void unregisterScene(Scene& scene);
 
 		void unregisterEntity(Entity& entity);
+
+		/// @brief Rigidbodyが削除されたときにBodyを開放する
+		/// @param registry 
+		/// @param entity 
+		static void onRigidbodyDestroyed(entt::registry& registry, entt::entity entity);
+
+		/// @brief 未登録の物理オブジェクトを登録、設定が変わったBodyを作り直す
+		/// @param scene 
+		void registerPendingBodies(Scene& scene);
 
 		/// @brief KinematicボディをワールドTransformへ追従させる
 		/// @param scene 
@@ -136,7 +146,15 @@ namespace FaluEngine {
 			float depth = 0.0f;
 		};
 
+		/// @brief 未登録のBodyを生成し、追加した数を返す
+		/// @param scene 
+		/// @param retryFailed 
+		/// @return 
+		int addBodies(Scene& scene, bool retryFailed);
 		void removeBodyBookkeeping(uint32_t bodyKey);
+		/// @brief Bodyを削除する
+		/// @param rb 
+		void destroyBody(RigidbodyComponent& rb);
 		void fireContact(ContactPhase phase, const ContactPair& pair, const ContactData& data);
 		static void invokeNative(ContactPhase phase, const BodyOwner& self, const BodyOwner& other,
 			bool trigger, const glm::vec3& point, const glm::vec3& normalSelfToOther, float depth);
