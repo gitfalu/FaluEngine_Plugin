@@ -255,6 +255,7 @@ namespace Editor
 	*/
 	void SpriteEditorPanel::draw()
 	{
+		m_focused = false;
 		if (!m_visible) { drawUnsavedPopup(); return; }
 
 		bool open = true;
@@ -272,7 +273,8 @@ namespace Editor
 			ImGui::SameLine();
 			drawSidePanel({ kSidePanelWidth,avail.y });
 
-			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) handleShortcuts();
+			m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+			if (m_focused) handleShortcuts();
 		}
 		ImGui::End();
 

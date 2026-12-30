@@ -38,6 +38,7 @@
 #include "core/Profiler.h"
 #include "EditorSettings.h"
 #include "SceneDocument.h"
+#include "history/SceneHistory.h"
 #include "EditorLocalization.h"
 #include "platform/Window.h"
 #include "plugin/PluginManager.h"
@@ -137,13 +138,21 @@ public:
                 FaluEngine::PathResolver::getAssetRoot() / "scenes"));
 
         m_document.init({
-            [this]() { m_hierarchy.clearSelected(); },
+            [this]() {
+                m_hierarchy.clearSelected();
+                m_history.reset();
+            },
             [this]() {
                 m_scrubbing = false;
                 if (auto* s = getSceneManager().getActive())
                     FaluEngine::EditorStateManager::get().stop(*s);
             },
             [this]() { quit(); }
+            });
+
+        m_history.init([this](const std::string& snapshot) {
+            if (m_document.matchesSaved(snapshot)) getSceneManager().clearDirty();
+            else getSceneManager().markDirty();
             });
 
         auto names = getSceneManager().getSceneNames();
@@ -356,6 +365,8 @@ public:
             m_lastWindowTitle = std::move(title);
         }
 
+        handleHistoryShortcuts();
+
         if (ImGui::BeginMainMenuBar())
         {
             if (ImGui::BeginMenu(TR("File")))
@@ -393,6 +404,19 @@ public:
 
                 ImGui::Separator();
                 if (ImGui::MenuItem(TR("Exit"))) m_document.requestExit();
+                ImGui::EndMenu();
+            }
+
+            if (ImGui::BeginMenu(TR("Edit")))
+            {
+                const bool editing = FaluEngine::EditorStateManager::get().isEditing();
+
+                const std::string undoLabel = std::string(TR("Undo")) + " " + m_history.undoDescription() + "###undo";
+                const std::string redoLabel = std::string(TR("Redo")) + " " + m_history.redoDescription() + "###redo";
+                if (ImGui::MenuItem(undoLabel.c_str(), "Ctrl + Z", false, editing && m_history.canUndo()))
+                    m_history.requestUndo();
+                if (ImGui::MenuItem(redoLabel.c_str(), "Ctrl + Y", false, editing && m_history.canRedo()))
+                    m_history.requestRedo();
                 ImGui::EndMenu();
             }
 
@@ -451,6 +475,7 @@ public:
                         auto* activeScene = getSceneManager().getActive();
                         if (activeScene)
                         {
+                            m_history.flush(*activeScene);
                             stateManager.play(*activeScene);
                             if (m_replayRecorder)
                             {
@@ -806,6 +831,8 @@ public:
         ImGui::End();
 
         m_profilerPanel.draw(&m_showProfiler);
+        // すべてのパネル操作の後に更新をはさむ
+        updateHistory(scene);
 
         if (m_requestSave)
         {
@@ -830,6 +857,41 @@ public:
 
         ImGui::SetCurrentContext(nullptr);
     }
+private:
+    void handleHistoryShortcuts()
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+
+        if (!FaluEngine::EditorStateManager::get().isEditing() || !io.KeyCtrl || io.WantTextInput ||
+            m_spriteEditorPanel.isFocused() ||
+            ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+            return;
+
+        if (ImGui::IsKeyPressed(ImGuiKey_Z))
+        {
+            if (io.KeyShift) m_history.requestRedo();
+            else m_history.requestUndo();
+        }
+        else if (ImGui::IsKeyPressed(ImGuiKey_Y))
+        {
+            m_history.requestRedo();
+        }
+    }
+
+    void updateHistory(FaluEngine::Scene* scene)
+    {
+        auto& sculpt = Editor::TerrainSculptTool::get();
+        const entt::entity oldSelected = m_hierarchy.getSelected();
+        const entt::entity oldSculpt = sculpt.getTargetEntity();
+        entt::entity selected = oldSelected;
+        entt::entity sculptTarget = oldSculpt;
+
+        m_history.update(scene, FaluEngine::EditorStateManager::get().isEditing(),
+            { &selected,&sculptTarget });
+
+        if (selected != oldSelected) m_hierarchy.setSelected(selected);
+        if (sculptTarget != oldSculpt) sculpt.setTarget(scene, sculptTarget);
+    }
 
 private:
     std::wstring m_lastWindowTitle;
@@ -851,6 +913,7 @@ private:
     Editor::FocusAnalysisPanel m_focusPanel;
     Editor::ProfilerPanel m_profilerPanel;
     Editor::SceneDocument m_document;
+    Editor::SceneHistory m_history;
     bool m_showProfiler = true;
     FaluEngine::Camera m_editorCamera;
 

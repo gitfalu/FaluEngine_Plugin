@@ -25,6 +25,8 @@ add_library(FaluEditorModule SHARED
     panels/UILayoutPanel.cpp
     EditorSettings.cpp
     SceneDocument.cpp
+    history/SceneDelta.cpp
+    history/SceneHistory.cpp
     EditorLocalization.cpp
 )
 

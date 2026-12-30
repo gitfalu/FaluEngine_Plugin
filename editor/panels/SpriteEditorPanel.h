@@ -22,6 +22,9 @@ namespace Editor
 
 		[[nodiscard]] bool isOpen() const noexcept { return m_visible; }
 		[[nodiscard]] bool isDirty() const noexcept { return m_dirty; }
+		/// @brief キー入力をパネルが受け取る状態か
+		/// @return 
+		[[nodiscard]] bool isFocused() const noexcept { return m_focused; }
 
 	private:
 		/// @brief 
@@ -92,6 +95,7 @@ namespace Editor
 		std::shared_ptr<FaluEngine::TextureAsset> m_texture;
 		std::string m_loadedTexturePath;
 		bool m_dirty = false;
+		bool m_focused = false;
 		bool m_editUndoPushed = false; // ウィジェット連続編集中にUndoを一回だけ積むためのフラグ
 		std::string m_status;
 

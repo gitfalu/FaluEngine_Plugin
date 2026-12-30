@@ -88,7 +88,6 @@ namespace Editor
 			m_scene = scene;
 			m_reg = &scene->registry();
 			m_canvas = entt::null;
-			m_undo.clear(); m_redo.clear();
 			m_drag = DragMode::None;
 			m_needFit = true;
 		}
@@ -181,7 +180,7 @@ namespace Editor
 		ImGui::SameLine();
 		ImGui::Checkbox("Anchors", &m_showAnchors);
 
-		//===== 2段目:作成/アンカー/Undo =====
+		//===== 2段目:作成/アンカー =====
 		if (ImGui::Button("Create"))
 			ImGui::OpenPopup("##CreateUI");
 		if (ImGui::BeginPopup("##CreateUI"))
@@ -198,15 +197,6 @@ namespace Editor
 		if (ImGui::Button("Anchor")) ImGui::OpenPopup("##AnchorPreset");
 		ImGui::EndDisabled();
 		drawAnchorPopup(selected);
-
-		ImGui::SameLine();
-		ImGui::BeginDisabled(m_undo.empty());
-		if (ImGui::Button("Undo")) undo();
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::BeginDisabled(m_redo.empty());
-		if (ImGui::Button("Redo")) redo();
-		ImGui::EndDisabled();
 
 		if (m_canvas != entt::null && m_reg->valid(m_canvas))
 		{
@@ -478,9 +468,8 @@ namespace Editor
 				std::snprintf(label, sizeof(label), "%c%c##a%d_%d", rowNames[r][0], colNames[c][0], r, c);
 				if (ImGui::Button(label, { 34.0f,28.0f }) && isUIElement(selected))
 				{
-					const RectTransformComponent before = m_reg->get<RectTransformComponent>(selected);
 					UILayout::applyAnchorPreset(*m_reg, selected, hs[c], vs[r]);
-					pushEdit(selected, before);
+					markSceneDirty();
 					ImGui::CloseCurrentPopup();
 				}
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s / %s", rowNames[r], colNames[c]);
@@ -495,8 +484,6 @@ namespace Editor
 		const ImGuiIO& io = ImGui::GetIO();
 		if (io.WantTextInput) return;
 
-		if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) { undo(); return; }
-		if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) { redo(); return; }
 		if (ImGui::IsKeyPressed(ImGuiKey_F)) m_needFit = true;
 		if (ImGui::IsKeyPressed(ImGuiKey_Escape) && m_drag != DragMode::None) { endDrag(true); return; }
 
@@ -514,7 +501,7 @@ namespace Editor
 				const RectTransformComponent before = m_reg->get<RectTransformComponent>(selected);
 				const auto g = geomOf(before);
 				UILayout::setWorldRect(*m_reg, selected, g.center + d, g.size, g.rotation);
-				pushEdit(selected, before);
+				markSceneDirty();
 			}
 		}
 	}
@@ -681,35 +668,13 @@ namespace Editor
 				const auto& now = m_reg->get<RectTransformComponent>(e);
 				const bool changed = now.anchoredPos != m_startRT.anchoredPos || now.sizeDelta != m_startRT.sizeDelta ||
 					now.rotation != m_startRT.rotation;
-				if (changed) pushEdit(e, m_startRT); // 変更履歴を追加
+				if (changed) markSceneDirty();
 			}
 		}
 		m_drag = DragMode::None;
 		m_dragActive = false;
 		m_dragEntity = entt::null;
 		m_guideX = m_guideY = false;
-	}
-
-	/*
-	
-	Undo/Redo
-
-	*/
-
-	void UILayoutPanel::pushEdit(entt::entity e, const FaluEngine::RectTransformComponent& before)
-	{
-		if (!isUIElement(e)) return;
-		// 編集情報を移す
-		Edit ed;
-		ed.entity = e;
-		ed.before = before;
-		ed.after = m_reg->get<RectTransformComponent>(e);
-		// 戻しリストに登録
-		m_undo.push_back(ed);
-		// 戻し回数の最大値を超えている場合一番古い変更を削除
-		if (m_undo.size() > kMaxUndo) m_undo.erase(m_undo.begin());
-		m_redo.clear();// やり直しリストを初期化
-		markSceneDirty(); // 更新待ち状態に移行
 	}
 
 	void UILayoutPanel::applyFields(entt::entity e, const FaluEngine::RectTransformComponent& src)
@@ -722,24 +687,6 @@ namespace Editor
 		rt.pivot = src.pivot; rt.rotation = src.rotation; rt.scale = src.scale;
 		UILayout::relayout(*m_reg, e); // 再レイアウト計算
 		markSceneDirty(); // 更新待ち状態に移行
-	}
-
-	void UILayoutPanel::undo()
-	{
-		if (m_undo.empty()) return;
-		// 変更履歴リストから最新の変更を抽出
-		Edit ed = m_undo.back(); m_undo.pop_back();
-		applyFields(ed.entity, ed.before); // 変更対象に変更前情報を適用
-		m_redo.push_back(ed);// やり直しリストに戻した変更を追加
-	}
-
-	void UILayoutPanel::redo()
-	{
-		if (m_redo.empty()) return;
-		// やり直しリストから最新の追加を抽出
-		Edit ed = m_redo.back(); m_redo.pop_back();
-		applyFields(ed.entity, ed.after); // 変更対象にやり直し情報を適用
-		m_undo.push_back(ed); // 戻しリストに追加しなおす
 	}
 
 	/*

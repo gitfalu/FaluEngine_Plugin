@@ -34,6 +34,13 @@ namespace Editor
 		/// @brief 未保存の変更があるか
 		/// @return 
 		[[nodiscard]] bool hasUnsavedChanges() const;
+		/// @brief 指定したスナップショットが最後に保存した内容と同じか確認
+		/// @param snapshot 
+		/// @return 
+		[[nodiscard]] bool matchesSaved(const std::string& snapshot) const
+		{
+			return !m_savedSnapshot.empty() && snapshot == m_savedSnapshot;
+		}
 
 		void update();
 

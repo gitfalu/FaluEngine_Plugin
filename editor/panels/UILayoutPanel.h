@@ -26,13 +26,6 @@ namespace Editor
 		enum class DragMode { None, Move, Resize, Rotate };
 		enum class ElementKind { Canvas, Panel, Image, Button };
 
-		struct Edit
-		{
-			entt::entity entity = entt::null; // 編集するエンティティ
-			FaluEngine::RectTransformComponent before; // 変更前の情報
-			FaluEngine::RectTransformComponent after; // 変更後の情報
-		};
-
 		//==== 描画 =====
 		void drawToolbar(FaluEngine::Scene* scene, entt::entity& selected);
 		void drawView(FaluEngine::Scene* scene, entt::entity& selected, const ImVec2& size);
@@ -44,9 +37,6 @@ namespace Editor
 		void beginDrag(DragMode mode, UILayout::HandleDir handle, entt::entity e, const glm::vec2& mouseLayout);
 		void updateDrag(const glm::vec2& mouseLayout);
 		void endDrag(bool cancel);
-		void pushEdit(entt::entity e, const FaluEngine::RectTransformComponent& before);
-		void undo();
-		void redo();
 		void applyFields(entt::entity e, const FaluEngine::RectTransformComponent& src);
 		void markSceneDirty();
 
@@ -93,11 +83,6 @@ namespace Editor
 		float m_startAngle = 0.0f;
 		bool m_guideX = false, m_guideY = false;
 		float m_guideXVal = 0.0f, m_guideYVal = 0.0f;
-
-		// Undo/Redo
-		static constexpr size_t kMaxUndo = 128;
-		std::vector<Edit> m_undo;
-		std::vector<Edit> m_redo;
 
 		std::string m_status;
 	};

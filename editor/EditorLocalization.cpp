@@ -285,6 +285,19 @@ namespace Editor
 			{ "Build failed", "ビルド失敗", nullptr },
 			{ "Open Folder", "フォルダを開く", nullptr },
 			{ "Run", "実行", nullptr },
+			{ "Edit", "編集", nullptr },
+			{ "Undo", "元に戻す", nullptr },
+			{ "Redo", "やり直し", nullptr },
+			{ "Added", "追加", nullptr },
+			{ "Removed", "削除", nullptr },
+			{ "Reparented", "親を変更", nullptr },
+			{ "Renamed", "名前を変更", nullptr },
+			{ "Modified", "変更", nullptr },
+			{ "Reordered", "並び替え", nullptr },
+			{ "Menu", "メニュー", nullptr },
+			{ "Gizmo", "ギズモ", nullptr },
+			{ "Drag and drop", "ドラッグ&ドロップ", nullptr },
+			{ "Delete key", "Delete キー", nullptr },
 		};
 	}
 
