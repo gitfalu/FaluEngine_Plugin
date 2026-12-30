@@ -2,7 +2,7 @@
 #include "FaluEngine/Component.h"
 #include "FaluEngine/Localization.h"
 #include "FaluEngine/Scene.h"
-#include "core/logger.h"
+#include "core/Logger.h"
 #include "core/Profiler.h"
 #include "physics/PhysicsSystem.h"
 #include "scene/SceneSerializer.h"
@@ -31,7 +31,7 @@ namespace Editor
 			}
 		}
 
-		bool isInteractiong()
+		bool isInteracting()
 		{
 			if (ImGui::IsAnyItemActive() || ImGuizmo::IsUsing()) return true;
 			for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k)
@@ -109,7 +109,7 @@ namespace Editor
 			return;
 		}
 
-		if (isInteractiong())
+		if (isInteracting())
 		{
 			if (!m_pendingCheck) m_source = {};
 			trackSource();
@@ -220,10 +220,10 @@ namespace Editor
 		size_t bytes = 0;
 		for (const auto& entry : m_undo) bytes += entry.bytes;
 
-		while (m_undo.size() > 1 && (m_undo.size() > kMaxBytes || bytes > kMaxBytes))
+		while (m_undo.size() > 1 && (m_undo.size() > kMaxSteps || bytes > kMaxBytes))
 		{
 			bytes -= m_undo.front().bytes;
-			m_undo.pop_back();
+			m_undo.pop_front();
 		}
 	}
 
