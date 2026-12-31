@@ -26,7 +26,7 @@ namespace Editor{
 
 	static bool drawClipExtractMenu(const ContentEntry& entry)
 	{
-		if (entry.type != AssetType::Mesh || ImGui::BeginPopupContextItem("##meshMenu")) return false;
+		if (entry.type != AssetType::Mesh || !ImGui::BeginPopupContextItem("##meshMenu")) return false;
 		bool created = false;
 		if (ImGui::MenuItem(TR("Extract Animation Clips")))
 		{
