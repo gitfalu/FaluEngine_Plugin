@@ -34,20 +34,27 @@ namespace FaluEngine
 		}
 	}
 
+	ActionEventSystem::TrackKey ActionEventSystem::trackKey(const std::string& meshPath, const AnimatorComponent& animator)
+	{
+		if (!animator.clipAsset.empty()) return { animator.clipAsset.path,"default" };
+		return { meshPath,animator.currentClipName };
+	}
+
 	void ActionEventSystem::tick(entt::registry& reg, entt::entity e,
 		const AnimatorComponent& animator, const std::string& meshPath,
 		float clipDuration, float prevTime, bool wrapped, float deltaTime)
 	{
 		auto* existing = reg.try_get<ActionStateComponent>(e);
+		const TrackKey key = trackKey(meshPath, animator);
 
 		if (!existing)
 		{
-			if (!ActionEventLibrary::get().find(meshPath, animator.currentClipName)) return;
+			if (!ActionEventLibrary::get().find(key.owner, key.clip)) return;
 			existing = &reg.emplace<ActionStateComponent>(e);
 		}
 		ActionStateComponent& s = *existing;
 
-		const bool clipChanged = refreshTrack(s, meshPath, animator.currentClipName);
+		const bool clipChanged = refreshTrack(s, key.owner, key.clip);
 
 		ActionStepInput in;
 		in.prevTime = prevTime;
@@ -68,12 +75,13 @@ namespace FaluEngine
 		const std::string& meshPath, float clipDuration)
 	{
 		auto* s = reg.try_get<ActionStateComponent>(e);
+		const TrackKey key = trackKey(meshPath, animator);
 		if (!s)
 		{
-			if (!ActionEventLibrary::get().find(meshPath, animator.currentClipName)) return;
+			if (!ActionEventLibrary::get().find(key.owner, key.clip)) return;
 			s = &reg.emplace<ActionStateComponent>(e);
 		}
-		refreshTrack(*s, meshPath, animator.currentClipName);
+		refreshTrack(*s, key.owner, key.clip);
 
 		ActionStepInput in;
 		in.prevTime = animator.playbackTime;
@@ -90,7 +98,8 @@ namespace FaluEngine
 		{
 			auto& animator = view.get<AnimatorComponent>(e);
 			auto& mesh = view.get<MeshComponent>(e);
-			auto clip = AnimationCache::get().getClip(mesh.meshPath, animator.currentClipName);
+			auto clip = AnimationCache::get().resolveClip(
+				mesh.meshPath, animator.clipAsset.path, animator.currentClipName);
 			if (!clip) continue;
 			resync(reg, e, animator, mesh.meshPath, clip->duration);
 		}

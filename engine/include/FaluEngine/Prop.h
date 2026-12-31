@@ -29,7 +29,7 @@ namespace FaluEngine
 	enum class FieldType { Bool, Int, UInt, Float, Vec2, Vec3, Vec4, String, Struct,Asset,Entity };
 
 	/// @brief アセット参照の種類
-	enum class AssetKind { Any, Mesh, Texture, Material, Prefab, Scene, Audio, Script, Sprite, SpriteClip };
+	enum class AssetKind { Any, Mesh, Texture, Material, Prefab, Scene, Audio, Script, Sprite, SpriteClip, AnimationClip };
 
 	struct AssetRef
 	{
@@ -76,6 +76,8 @@ namespace FaluEngine
 			return ext == ".fsprite";
 		case FaluEngine::AssetKind::SpriteClip:
 			return ext == ".fanim2d";
+		case FaluEngine::AssetKind::AnimationClip:
+			return ext == ".fanim";
 		case FaluEngine::AssetKind::Any:
 			return true;
 		default: return false;

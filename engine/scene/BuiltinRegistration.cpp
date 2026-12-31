@@ -150,7 +150,10 @@ namespace FaluEngine
 		{
 			using N = AnimatorComponent;
 			b.order(95).menuName("Animator Component");
-			b.field("currentClipName", &N::currentClipName, {}, "Clip");
+			b.field("clipAsset", &N::clipAsset, A::Asset(AssetKind::AnimationClip), "Clip Asset").onChanged =
+				+[](void* c) { static_cast<N*>(c)->playbackTime = 0.0f; };
+			b.field("currentClipName", &N::currentClipName, {}, "Clip").visibleIf =
+				when<N>(+[](const N& a) { return a.clipAsset.empty(); });
 			b.field("playbackSpeed", &N::playbackSpeed, A::Range(0, 0, 0.01f), "Speed");
 			b.field("playing", &N::playing, {}, "Playing");
 			b.field("loop", &N::loop, {}, "Loop");

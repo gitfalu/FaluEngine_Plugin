@@ -50,6 +50,7 @@ namespace Editor
 		case FaluEngine::AssetKind::Script: return "Script";
 		case FaluEngine::AssetKind::Sprite: return "Sprite";
 		case FaluEngine::AssetKind::SpriteClip: return "SpriteClip";
+		case FaluEngine::AssetKind::AnimationClip: return "AnimationClip";
 		default: return "Asset";
 		}
 	}

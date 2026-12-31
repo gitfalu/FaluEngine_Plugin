@@ -91,7 +91,7 @@ namespace Editor
 
 		// AnimationClipが登録済みか確認
 		const auto& clips = AnimationCache::get().getAnimations(mesh->meshPath);
-		if(clips.empty())
+		if(clips.empty() && animator->clipAsset.empty())
 		{
 			ImGui::TextDisabled(TR("No animation clips found for the mesh."));
 			ImGui::End();
@@ -105,17 +105,20 @@ namespace Editor
 		//=========== Clip Selection ============
 		{
 			ImGui::SetNextItemWidth(260.0f);
-			if (ImGui::BeginCombo(TR("Clip"), animator->currentClipName.empty() ? "(none)" : animator->currentClipName.c_str()))
+			const std::string preview = !animator->clipAsset.empty() ? animator->clipAsset.path
+				: animator->currentClipName.empty() ? "(none)" : animator->currentClipName;
+			if (ImGui::BeginCombo(TR("Clip"), preview.c_str()))
 			{
 				for(int i = 0;i < static_cast<int>(clips.size()); ++i)
 				{
 					const auto& c = clips[i];
-					const bool isCurrent = (c->name == animator->currentClipName);
+					const bool isCurrent = animator->clipAsset.empty() && c->name == animator->currentClipName;
 					
 					ImGui::PushID(i);
 					if (ImGui::Selectable(c->name.c_str(), isCurrent) && !isCurrent)
 					{
 						animator->currentClipName = c->name;
+						animator->clipAsset.path.clear();
 						animator->playbackTime = 0.0f;
 						m_selectedWindow = m_selectedPoint = -1;
 
@@ -131,7 +134,8 @@ namespace Editor
 			}
 		}
 
-		auto clip = AnimationCache::get().getClip(meshPath, animator->currentClipName);
+		auto clip = AnimationCache::get().resolveClip(
+			meshPath, animator->clipAsset.path, animator->currentClipName);
 		if (!clip)
 		{
 			ImGui::TextDisabled(TR("select a clip"));
@@ -139,8 +143,9 @@ namespace Editor
 			return;
 		}
 
-		const bool trackExists = lib.find(meshPath, clip->name) != nullptr;
-		std::shared_ptr<FaluEngine::ActionEventTrack> track = trackExists ? lib.edit(meshPath, clip->name) : nullptr;
+		const ActionEventSystem::TrackKey key = ActionEventSystem::trackKey(meshPath, *animator);
+		const bool trackExists = lib.find(key.owner, key.clip) != nullptr;
+		std::shared_ptr<FaluEngine::ActionEventTrack> track = trackExists ? lib.edit(key.owner, key.clip) : nullptr;
 		const float fps = track ? track->fps : 60.0f;
 		const float totalFrames = std::max(1.0f, clip->duration * fps);
 		const float curFrame = animator->playbackTime * fps;
@@ -279,7 +284,7 @@ namespace Editor
 							{
 								w.endFrame = std::clamp(m_dragOrigEnd + df, w.startFrame + 1.0f, totalFrames);
 							}
-							lib.markEdited(meshPath);
+							lib.markEdited(key.owner);
 						}
 					}
 
@@ -324,7 +329,7 @@ namespace Editor
 					{
 						const float df = std::round(ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f).x / m_pixelPerFrame);
 						p.frame = std::clamp(m_dragOrigFrame + df, 0.0f, totalFrames);
-						lib.markEdited(meshPath);
+						lib.markEdited(key.owner);
 					}
 					ImGui::PopID();
 				}
@@ -346,7 +351,7 @@ namespace Editor
 			ImGui::PushID(static_cast<int>(i));
 			if (ImGui::SmallButton(toString(type)))
 			{
-				auto t = lib.edit(meshPath, clip->name);
+				auto t = lib.edit(key.owner, key.clip);
 				t->fps = t->fps > 0 ? t->fps : 60.0f;
 				FaluEngine::ActionWindow w;
 				w.type = type;
@@ -356,7 +361,7 @@ namespace Editor
 				t->windows.push_back(w);
 				m_selectedWindow = static_cast<int>(t->windows.size()) - 1;
 				m_selectedPoint = -1;
-				lib.markEdited(meshPath);
+				lib.markEdited(key.owner);
 			}
 
 			ImGui::PopID();
@@ -368,11 +373,11 @@ namespace Editor
 		ImGui::SameLine();
 		if (ImGui::SmallButton(TR("Add point event")))
 		{
-			auto t = lib.edit(meshPath, clip->name);
+			auto t = lib.edit(key.owner, key.clip);
 			t->points.push_back({ std::clamp(std::round(curFrame),0.0f,totalFrames),m_newPointName,"" });
 			m_selectedPoint = static_cast<int>(t->points.size()) - 1;
 			m_selectedWindow = -1;
-			lib.markEdited(meshPath);
+			lib.markEdited(key.owner);
 		}
 
 		//============- 選択中プロパティ =====================-
@@ -419,7 +424,7 @@ namespace Editor
 					m_selectedWindow = -1;
 					edited = true;
 				}
-				if (edited) lib.markEdited(meshPath);
+				if (edited) lib.markEdited(key.owner);
 			}
 			else if (m_selectedPoint >= 0 && m_selectedPoint < static_cast<int>(track->points.size()))
 			{
@@ -441,7 +446,7 @@ namespace Editor
 					m_selectedPoint = -1;
 					edited = true;
 				}
-				if (edited) lib.markEdited(meshPath);
+				if (edited) lib.markEdited(key.owner);
 			}
 			else
 			{
@@ -472,21 +477,21 @@ namespace Editor
 
 		//============= 保存 =====================
 		ImGui::Separator();
-		const bool dirty = lib.isDirty(meshPath);
+		const bool dirty = lib.isDirty(key.owner);
 		if (ImGui::Button(dirty ? TR("Save * ") : TR("Save")))
 		{
 			std::string err;
-			if (lib.save(meshPath, &err)) m_lastSaveError.clear();
+			if (lib.save(key.owner, &err)) m_lastSaveError.clear();
 			else m_lastSaveError = err;
 		}
 		ImGui::SameLine();
 		if (ImGui::Button(TR("Revert")))
 		{
-			lib.reload(meshPath);
+			lib.reload(key.owner);
 			m_selectedWindow = m_selectedPoint = -1;
 		}
 		ImGui::SameLine();
-		ImGui::TextDisabled("%s", ActionEventLibrary::sidecarAssetPath(meshPath).c_str());
+		ImGui::TextDisabled("%s", ActionEventLibrary::sidecarAssetPath(key.owner).c_str());
 		if (!m_lastSaveError.empty())
 			ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Save failed: %s", m_lastSaveError.c_str());
 

@@ -2,6 +2,7 @@
 #include "asset/loaders/SpriteAsset.h"
 #include <FaluEngine/Localization.h>
 #include "asset/loaders/AnimationCache.h"
+#include "asset/loaders/AnimationClipAsset.h"
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Entity.h"
 #include "FaluEngine/Prefab.h"
@@ -21,6 +22,22 @@ namespace Editor{
 		const std::string assetPath = FaluEngine::PathResolver::toAssetPath(entry.path);
 		if (FaluEngine::Prefab::instantiate(*scene, assetPath).isValid())
 			FaluEngine::SceneManager::get().markDirty();
+	}
+
+	static bool drawClipExtractMenu(const ContentEntry& entry)
+	{
+		if (entry.type != AssetType::Mesh || ImGui::BeginPopupContextItem("##meshMenu")) return false;
+		bool created = false;
+		if (ImGui::MenuItem(TR("Extract Animation Clips")))
+		{
+			const int count = FaluEngine::extractAnimationClips(
+				FaluEngine::PathResolver::toAssetPath(entry.path));
+			if (count < 0) LOG_WARN("ContentBrowser: no animation in '{}'", entry.name);
+			else LOG_INFO("ContentBrowser: {} animation clip(s) created from '{}'", count, entry.name);
+			created = count > 0;
+		}
+		ImGui::EndPopup();
+		return created;
 	}
 
 	static std::filesystem::path makeUniquePath(const std::filesystem::path& wanted)
@@ -423,6 +440,8 @@ namespace Editor{
 			ImGui::Button(icon, { m_iconSize,m_iconSize });
 			ImGui::PopStyleColor(4);
 
+			if (drawClipExtractMenu(entry)) requestRefresh();
+
 			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
 			{
 				if (entry.isDirectory)
@@ -493,6 +512,7 @@ namespace Editor{
 					}
 				}
 			}
+			if (drawClipExtractMenu(entry)) requestRefresh();
 
 			const std::string assetPath = FaluEngine::PathResolver::toAssetPath(entry.path);
 
@@ -555,6 +575,7 @@ namespace Editor{
 		if (ext == ".fsprite") return AssetType::SpriteSheet;
 		if (ext == ".fanim2d") return AssetType::SpriteClip;
 		if (ext == ".prefab") return AssetType::Prefab;
+		if (ext == ".fanim") return AssetType::AnimationClip;
 		return AssetType::Unknown;
 	}
 
@@ -573,6 +594,7 @@ namespace Editor{
 		case Editor::AssetType::SpriteSheet: return "[SPR]";
 		case Editor::AssetType::SpriteClip: return "[ANM]";
 		case Editor::AssetType::Prefab: return "[PFB]";
+		case Editor::AssetType::AnimationClip: return "[CLP]";
 		default: return "[   ]";
 		}
 	}
@@ -592,6 +614,7 @@ namespace Editor{
 		case Editor::AssetType::SpriteSheet: return { 1.0f,0.6f,0.8f,1.0f };
 		case Editor::AssetType::SpriteClip: return { 1.0f,0.8f,0.5f,1.0f };
 		case Editor::AssetType::Prefab: return { 0.45f,0.75f,1.0f,1.0f };
+		case Editor::AssetType::AnimationClip: return { 1.0f,0.65f,0.35f,1.0f };
 		default: return { 0.7f,0.7f,0.7f,1.0f };
 		}
 
@@ -633,6 +656,17 @@ namespace Editor{
 			}
 			break;
 		}
+		case AssetType::AnimationClip:
+		{
+			FaluEngine::Entity e(selected, scene);
+			if (!e.hasComponent<FaluEngine::AnimatorComponent>())
+				e.addComponent<FaluEngine::AnimatorComponent>();
+			auto& animator = e.getComponent<FaluEngine::AnimatorComponent>();
+			animator.clipAsset.path = assetPath;
+			animator.playbackTime = 0.0f;
+			FaluEngine::SceneManager::get().markDirty();
+			break;
+		}
 		case AssetType::Texture:
 			break;
 		case AssetType::NormalMap:
@@ -650,7 +684,8 @@ namespace Editor{
 		auto& gen = FaluEngine::ScriptProjectGenerator::get();
 		const bool hasGen = gen.isInitialized(); // C++ プロジェクト未初期化でも、アセット作成メニューは使えるように
 
-		if (ImGui::BeginPopupContextWindow("##ContentContext", ImGuiPopupFlags_MouseButtonRight))
+		if (ImGui::BeginPopupContextWindow("##ContentContext", 
+			ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
 		{
 			if (ImGui::BeginMenu("Create"))
 			{

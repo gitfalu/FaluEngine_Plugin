@@ -9,6 +9,7 @@
 #include <memory>
 #include <functional>
 #include "FaluEngine/NativeScript.h"
+#include "FaluEngine/Prop.h"
 #include "FaluEngine/NativeScriptRegistry.h"
 #include "FaluEngine/UITypes.h"
 #include "FaluEngine/Camera.h"
@@ -216,6 +217,7 @@ struct SkySphereComponent
 struct AnimatorComponent
 {
     std::string currentClipName;
+    FaluEngine::AssetRef clipAsset; // .fanim
     float playbackTime = 0.0f;
     float playbackSpeed = 1.0f;
     bool playing = true;

@@ -183,8 +183,8 @@ void Scene::onUpdate(float deltaTime) {
             !mesh.cachedMesh->hasSkeleton)
             continue;
 
-        auto clip = AnimationCache::get().getClip(
-            mesh.meshPath, animator.currentClipName);
+        auto clip = AnimationCache::get().resolveClip(
+            mesh.meshPath, animator.clipAsset.path,animator.currentClipName);
         if (!clip) 
             continue;
 
@@ -1163,7 +1163,8 @@ void Scene::sampleAnimationPoses()
         auto& mesh = animView.get<MeshComponent>(entity);
         if (!mesh.cachedMesh || !mesh.cachedMesh->hasSkeleton) continue;
 
-        auto clip = AnimationCache::get().getClip(mesh.meshPath, animator.currentClipName);
+        auto clip = AnimationCache::get().resolveClip(
+            mesh.meshPath, animator.clipAsset.path, animator.currentClipName);
         if (!clip) continue;
 
         auto& skeleton = mesh.cachedMesh->skeleton;

@@ -146,7 +146,11 @@ namespace Editor
 				std::string meshBefore;
 				if (auto* m = reg.try_get<FaluEngine::MeshComponent>(entity)) meshBefore = m->meshPath;
 				if (drawComponentFields(d, d.getRaw(reg, entity)))
+				{
 					FaluEngine::SceneManager::get().markDirty();
+					if (d.typeId == typeOf<FaluEngine::AnimatorComponent>())
+						scene->sampleAnimationPoses();
+				}
 
 				if (d.typeId == typeOf<FaluEngine::MeshComponent>())
 					addAnimatorIfNeeded(scene, entity, meshBefore);
@@ -176,7 +180,7 @@ namespace Editor
 	{
 		if (type == typeOf<FaluEngine::MeshComponent>()) drawMeshExtra(scene, entity);
 		else if (type == typeOf<FaluEngine::RigidbodyComponent>()) drawRigidbodyExtra(scene, entity);
-		else if (type == typeOf<FaluEngine::TerrainComponent>()) drawTerrainExtra(scene, entity,device);
+		else if (type == typeOf<FaluEngine::TerrainComponent>()) drawTerrainExtra(scene, entity, device);
 		else if (type == typeOf<FaluEngine::RippleComponent>()) drawRippleExtra(scene, entity);
 		else if (type == typeOf<FaluEngine::ClothComponent>()) drawClothExtra(scene, entity);
 		else if (type == typeOf<FaluEngine::RiverFlowComponent>()) drawRiverExtra(scene, entity);
@@ -187,6 +191,7 @@ namespace Editor
 		else if (type == typeOf<FaluEngine::RectTransformComponent>()) drawRectTransformExtra(scene, entity);
 		else if (type == typeOf<FaluEngine::SpriteAnimatorComponent>()) drawSpriteAnimatorExtra(scene, entity);
 		else if (type == typeOf<FaluEngine::ButtonComponent>()) drawButtonExtra(scene, entity);
+		else if (type == typeOf<FaluEngine::AnimatorComponent>()) drawAnimatorExtra(scene, entity);
 	}
 
 	void InspectorPanel::drawMeshExtra(FaluEngine::Scene* scene, entt::entity entity)
@@ -434,6 +439,36 @@ namespace Editor
 	{
 		if (!scene->registry().all_of<FaluEngine::ImageComponent>(entity))
 			ImGui::TextColored({ 1.0f,0.8f,0.2f,1.0f }, "Required an Image component");
+	}
+
+	void InspectorPanel::drawAnimatorExtra(FaluEngine::Scene* scene, entt::entity entity)
+	{
+		auto& reg = scene->registry();
+		const auto* mesh = reg.try_get<FaluEngine::MeshComponent>(entity);
+		if (!mesh || !mesh->cachedMesh || !mesh->cachedMesh->hasSkeleton) return;
+
+		const auto& animator = reg.get<FaluEngine::AnimatorComponent>(entity);
+		const auto clip = FaluEngine::AnimationCache::get().resolveClip(
+			mesh->meshPath, animator.clipAsset.path, animator.currentClipName);
+		if (!clip)
+		{
+			ImGui::TextColored({ 1.0f,0.4f,0.4f,1.0f }, "%s", TR("Animation clip not found"));
+			return;
+		}
+
+		const auto& bones = mesh->cachedMesh->skeleton.bones;
+		int matched = 0;
+		for (const auto& bone : bones)
+		{
+			for (const auto& link : bone.chain)
+			{
+				if (clip->findChannel(link.nodeName)) { ++matched; break; }
+			}
+		}
+		if (matched == 0)
+			ImGui::TextColored({ 1.0f,0.8f,0.2f,1.0f }, "%s", TR("Bone names do not match this model"));
+		else
+			ImGui::TextDisabled("%s: %d / %d", TR("Animated bones"), matched, static_cast<int>(bones.size()));
 	}
 
 	void InspectorPanel::drawButtonExtra(FaluEngine::Scene* scene, entt::entity entity)

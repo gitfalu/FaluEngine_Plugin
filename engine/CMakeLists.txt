@@ -116,6 +116,7 @@ falu_add_engine_module(FaluGraphics
     SOURCES
         asset/loaders/AnimationCache.cpp
         asset/loaders/AnimationClip.cpp
+        asset/loaders/AnimationClipAsset.cpp
         asset/loaders/MaterialLoader.cpp
         asset/loaders/MeshLoader.cpp
         asset/loaders/PrimitiveMeshBuilder.cpp

@@ -226,6 +226,10 @@ namespace Editor
 			{ "リプレイの記録がありません。Play/Pauseしてフレームを記録してください。", nullptr, "No replay recorded. Press Play/Pause to record frames." },
 			{ "対象フレーム: %11u", nullptr, "Target frame: %11u" },
 			{ "送信", nullptr, "Send" },
+			{ "Extract Animation Clips", "アニメーションクリップを書き出す", nullptr },
+			{ "Animation clip not found", "アニメーションクリップが見つかりません", nullptr },
+			{ "Bone names do not match this model", "このモデルとボーン名が一致しません", nullptr },
+			{ "Animated bones", "動くボーン数", nullptr },
 			// ---- アニメーションイベント ----
 			{ "Animation Events", "アニメーションイベント", nullptr },
 			{ "Select an entity that has Animator and Mesh components", "AnimatorとMeshを持つエンティティを選択してください", nullptr },

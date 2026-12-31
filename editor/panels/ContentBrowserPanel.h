@@ -28,6 +28,7 @@ namespace Editor {
 		SpriteSheet, // .fsprite
 		SpriteClip, // .fanim2d
 		Prefab, // .prefab
+		AnimationClip, // .fanim
 	};
 
 	struct ContentEntry {

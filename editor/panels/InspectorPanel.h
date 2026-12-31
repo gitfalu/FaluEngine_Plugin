@@ -55,6 +55,7 @@ namespace Editor
 		void drawRectTransformExtra(FaluEngine::Scene* scene, entt::entity entity);
 		void drawSpriteAnimatorExtra(FaluEngine::Scene* scene, entt::entity entity);
 		void drawButtonExtra(FaluEngine::Scene* scene, entt::entity entity);
+		void drawAnimatorExtra(FaluEngine::Scene* scene, entt::entity entity);
 
 		void drawMaterialEditor(FaluEngine::MaterialAsset* material,
 			const std::string& materialPath);

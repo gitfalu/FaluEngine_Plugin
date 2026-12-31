@@ -1,5 +1,6 @@
 #pragma once
 #include "AnimationClip.h"
+#include "AnimationClipAsset.h"
 #include <unordered_map>
 #include <mutex>
 #include <FaluEngine/EngineExport.h>
@@ -30,6 +31,15 @@ namespace FaluEngine
 				if (clip->name == clipName) return clip;
 			}
 			return nullptr;
+		}
+
+		std::shared_ptr<AnimationClip> resolveClip(const std::string& meshPath,
+			const std::string& clipAssetPath, const std::string& embeddedName)
+		{
+			if (clipAssetPath.empty()) return getClip(meshPath, embeddedName);
+
+			const auto asset = AssetManager::get().load<AnimationClipAsset>(clipAssetPath);
+			return asset ? getClip(asset->sourcePath, asset->clipName) : nullptr;
 		}
 
 	private:

@@ -16,6 +16,7 @@
 #include "asset/loaders/ShaderLoader.h"
 #include "asset/loaders/MaterialLoader.h"
 #include "asset/loaders/SpriteAsset.h"
+#include "asset/loaders/AnimationClipAsset.h"
 #include "audio/AudioEngine.h"
 
 #ifdef _WIN32
@@ -106,6 +107,7 @@ bool Application::initRenderer() {
     registerShaderLoader(renderer->getDevice());
     registerMaterialLoader();
     registerSpriteLoaders();
+    registerAnimationClipLoader();
     LOG_INFO("AssetManager loader registered");
 
     return true;
