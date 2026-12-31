@@ -3,6 +3,7 @@
 #include "renderer/dx11/DX11Renderer.h"
 #include "core/PathResolver.h"
 #include "PrimitiveMeshBuilder.h"
+#include "AssimpConvert.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
@@ -12,16 +13,6 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace FaluEngine {
-
-    static glm::mat4 aiMatToGlm(const aiMatrix4x4& m)
-    {
-        return glm::mat4(
-            m.a1, m.b1, m.c1, m.d1,
-            m.a2, m.b2, m.c2, m.d2,
-            m.a3, m.b3, m.c3, m.d3,
-            m.a4, m.b4, m.c4, m.d4
-        );
-    }
 
     static void extractBoneWeights(
         const aiMesh* mesh, Skeleton& skeleton,
@@ -38,7 +29,7 @@ namespace FaluEngine {
             {
                 Bone newBone;
                 newBone.name = boneName;
-                newBone.offsetMatrix = aiMatToGlm(bone->mOffsetMatrix);
+                newBone.offsetMatrix = AssimpConvert::toMatrix(bone->mOffsetMatrix);
                 boneIndex = static_cast<int>(skeleton.bones.size());
                 skeleton.boneNameToIndex[boneName] = boneIndex;
                 skeleton.bones.push_back(newBone);
@@ -60,7 +51,7 @@ namespace FaluEngine {
     )
     {
         std::string nodeName = node->mName.C_Str();
-        glm::mat4 nodeTransform = aiMatToGlm(node->mTransformation);
+        glm::mat4 nodeTransform = AssimpConvert::toMatrix(node->mTransformation);
 
         pendingChain.push_back({ nodeName,nodeTransform });
 
@@ -101,7 +92,7 @@ namespace FaluEngine {
         {
             if (!scene->mMetaData) return 1.0f;
 
-            double unit = 0.0f;
+            double unit = 0.0;
 
             if (!scene->mMetaData->Get("UnitScaleFactor", unit))
             {
@@ -109,13 +100,13 @@ namespace FaluEngine {
                 if (!scene->mMetaData->Get("UnitScaleFactor", unitF)) return 1.0f;
                 unit = unitF;
             }
-            return unit > 0.0f ? static_cast<float>(unit * 0.01f) : 1.0f;
+            return unit > 0.0f ? static_cast<float>(unit * 0.01) : 1.0f;
         }
 
         void collectMeshInstances(const aiScene* scene, const aiNode* node,
             const glm::mat4& parent, std::vector<MeshInstance>& out)
         {
-            const glm::mat4 global = parent * aiMatToGlm(node->mTransformation);
+            const glm::mat4 global = parent * AssimpConvert::toMatrix(node->mTransformation);
 
             for (uint32_t i = 0; i < node->mNumMeshes; ++i)
                 out.push_back({ scene->mMeshes[node->mMeshes[i]],global });
@@ -293,7 +284,7 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
     }
     asset->hasSkeleton = anyBones;
     asset->globalInverseTransform =
-        glm::inverse(aiMatToGlm(scene->mRootNode->mTransformation));
+        glm::inverse(AssimpConvert::toMatrix(scene->mRootNode->mTransformation));
 
     //===== 配置するメッシュの列挙 =======
     std::vector<MeshInstance> instances;
@@ -337,10 +328,7 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
         const MeshColorSource colorSource = analyzeMeshColor(scene, mesh, fullPath.parent_path());
 
         for (uint32_t v = 0; v < mesh->mNumVertices; ++v) {
-            glm::vec3 position = {
-                mesh->mVertices[v].x,
-                mesh->mVertices[v].y,
-                mesh->mVertices[v].z};
+            glm::vec3 position = AssimpConvert::toVector(mesh->mVertices[v]);
             //-Color
             const glm::vec4 color = bakedVertexColor(colorSource, mesh, v);
             //- UV
@@ -350,24 +338,14 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
                 :glm::vec2( 0.0f,0.0f );
             // normal
             glm::vec3 normal = mesh->HasNormals()
-                ? glm::vec3(mesh->mNormals[v].x,
-                            mesh->mNormals[v].y,
-                            mesh->mNormals[v].z)
+                ? AssimpConvert::toVector(mesh->mNormals[v])
                 :glm::vec3( 0.0f, 1.0f, 0.0f );
             // tangent / bitangent
             glm::vec3 tangent = { 1.0f,0.0f,0.0f };
             glm::vec3 bitangent = { 0.0f,0.0f,1.0f };
             if (mesh->HasTangentsAndBitangents()) {
-                tangent = {
-                    mesh->mTangents[v].x,
-                    mesh->mTangents[v].y,
-                    mesh->mTangents[v].z
-                };
-                bitangent = {
-                    mesh->mBitangents[v].x,
-                    mesh->mBitangents[v].y,
-                    mesh->mBitangents[v].z
-                };
+                tangent = AssimpConvert::toVector(mesh->mTangents[v]);
+                bitangent = AssimpConvert::toVector(mesh->mBitangents[v]);
             }
             position = glm::vec3(instance.transform * glm::vec4(position, 1.0f));
             normal = safeNormalize(normalMatrix * normal, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -415,8 +393,8 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
             if (face.mNumIndices != 3) continue;
 
             asset->indices.push_back(vertexBase + face.mIndices[0]);
-            asset->indices.push_back(vertexBase + face.mIndices[mirrored ? 2 : 1]);
             asset->indices.push_back(vertexBase + face.mIndices[mirrored ? 1 : 2]);
+            asset->indices.push_back(vertexBase + face.mIndices[mirrored ? 2 : 1]);
         }
         
         sub.indexCount = static_cast<uint32_t>(asset->indices.size()) - sub.indexOffset;

@@ -1,4 +1,5 @@
 #include "AnimationClip.h"
+#include "AssimpConvert.h"
 #include "core/Logger.h"
 #include "core/PathResolver.h"
 #include <assimp/Importer.hpp>
@@ -9,9 +10,6 @@
 
 namespace FaluEngine
 {
-	static glm::vec3 aiVec3ToGlm(const aiVector3D& v) { return { v.x, v.y, v.z }; }
-	static glm::quat aiQuatToGlm(const aiQuaternion& q) { return { q.w, q.x, q.y,q.z }; }
-
 	glm::mat4 BoneAnimChannel::sample(float time) const
 	{
 		glm::vec3 pos = interpolatePosition(time);
@@ -125,17 +123,17 @@ namespace FaluEngine
 				for (uint32_t k = 0; k < nodeAnim->mNumPositionKeys; ++k)
 				{
 					float t = static_cast<float>(nodeAnim->mPositionKeys[k].mTime) / clip->ticksPerSecond;
-					channel.positionKeys.push_back({ t,aiVec3ToGlm(nodeAnim->mPositionKeys[k].mValue) });
+					channel.positionKeys.push_back({ t,AssimpConvert::toVector(nodeAnim->mPositionKeys[k].mValue) });
 				}
 				for (uint32_t k = 0; k < nodeAnim->mNumRotationKeys; ++k)
 				{
 					float t = static_cast<float>(nodeAnim->mRotationKeys[k].mTime) / clip->ticksPerSecond;
-					channel.rotationKeys.push_back({ t,aiQuatToGlm(nodeAnim->mRotationKeys[k].mValue) });
+					channel.rotationKeys.push_back({ t,AssimpConvert::toQuat(nodeAnim->mRotationKeys[k].mValue) });
 				}
 				for (uint32_t k = 0; k < nodeAnim->mNumScalingKeys; ++k)
 				{
 					float t = static_cast<float>(nodeAnim->mScalingKeys[k].mTime) / clip->ticksPerSecond;
-					channel.scaleKeys.push_back({ t,aiVec3ToGlm(nodeAnim->mScalingKeys[k].mValue) });
+					channel.scaleKeys.push_back({ t,AssimpConvert::toScale(nodeAnim->mScalingKeys[k].mValue) });
 				}
 
 				clip->boneNameToChannel[channel.boneName] = clip->channels.size();
