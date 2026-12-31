@@ -6,6 +6,7 @@
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <glm/gtc/matrix_transform.hpp>
@@ -90,6 +91,45 @@ namespace FaluEngine {
 
     namespace
     {
+        struct MeshInstance
+        {
+            const aiMesh* mesh = nullptr;
+            glm::mat4 transform{ 1.0f };
+        };
+
+        float fileUnitToMeter(const aiScene* scene)
+        {
+            if (!scene->mMetaData) return 1.0f;
+
+            double unit = 0.0f;
+
+            if (!scene->mMetaData->Get("UnitScaleFactor", unit))
+            {
+                float unitF = 0.0f;
+                if (!scene->mMetaData->Get("UnitScaleFactor", unitF)) return 1.0f;
+                unit = unitF;
+            }
+            return unit > 0.0f ? static_cast<float>(unit * 0.01f) : 1.0f;
+        }
+
+        void collectMeshInstances(const aiScene* scene, const aiNode* node,
+            const glm::mat4& parent, std::vector<MeshInstance>& out)
+        {
+            const glm::mat4 global = parent * aiMatToGlm(node->mTransformation);
+
+            for (uint32_t i = 0; i < node->mNumMeshes; ++i)
+                out.push_back({ scene->mMeshes[node->mMeshes[i]],global });
+
+            for (uint32_t i = 0; i < node->mNumChildren; ++i)
+                collectMeshInstances(scene, node->mChildren[i], global, out);
+        }
+
+        glm::vec3 safeNormalize(const glm::vec3& v, const glm::vec3& fallback)
+        {
+            const float len2 = glm::dot(v, v);
+            return len2 > 1e-12f ? v / std::sqrt(len2) : fallback;
+        }
+
         struct MeshColorSource
         {
             glm::vec4 materialColor = { 1.0f,1.0f,1.0f,1.0f };
@@ -255,13 +295,35 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
     asset->globalInverseTransform =
         glm::inverse(aiMatToGlm(scene->mRootNode->mTransformation));
 
+    //===== 配置するメッシュの列挙 =======
+    std::vector<MeshInstance> instances;
+    if (!anyBones)
+    {
+        const glm::mat4 unitScale =
+            glm::scale(glm::mat4(1.0f), glm::vec3(fileUnitToMeter(scene)));
+        collectMeshInstances(scene, scene->mRootNode, unitScale, instances);
+    }
+    if (instances.empty())
+    {
+        for (uint32_t m = 0; m < scene->mNumMeshes; ++m)
+            instances.push_back({ scene->mMeshes[m],glm::mat4(1.0f) });
+    }
+
     //====== メッシュの読み込み
-    for (uint32_t m = 0; m < scene->mNumMeshes; ++m) {
-        const aiMesh* mesh = scene->mMeshes[m];
+    for (const MeshInstance& instance : instances) {
+        const aiMesh* mesh = instance.mesh;
+
+        const glm::mat3 linear(instance.transform);
+        const float det = glm::determinant(linear);
+
+        const glm::mat3 normalMatrix = std::abs(det) > 1e-12f
+            ? glm::transpose(glm::inverse(linear))
+            : linear;
+
+        const bool mirrored = det < 0.0f;
 
         SubMesh sub;
         sub.indexOffset = static_cast<uint32_t>(asset->indices.size());
-        sub.indexCount = mesh->mNumFaces * 3;
 
         uint32_t vertexBase = anyBones
             ? static_cast<uint32_t>(asset->skinnedVertices.size())
@@ -307,6 +369,11 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
                     mesh->mBitangents[v].z
                 };
             }
+            position = glm::vec3(instance.transform * glm::vec4(position, 1.0f));
+            normal = safeNormalize(normalMatrix * normal, glm::vec3(0.0f, 1.0f, 0.0f));
+            tangent = safeNormalize(linear * tangent, glm::vec3(1.0f, 0.0f, 0.0f));
+            bitangent = safeNormalize(linear * bitangent, glm::vec3(0.0f, 0.0f, 1.0f));
+
             if (anyBones)
             {
                 SkinnedVertex sv;
@@ -345,12 +412,14 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
         for (uint32_t f = 0; f < mesh->mNumFaces; ++f) 
         {
             const aiFace& face = mesh->mFaces[f];
-            for (uint32_t i = 0; i < face.mNumIndices; ++i)
-            {
-                asset->indices.push_back(vertexBase + face.mIndices[i]);
-            }
+            if (face.mNumIndices != 3) continue;
+
+            asset->indices.push_back(vertexBase + face.mIndices[0]);
+            asset->indices.push_back(vertexBase + face.mIndices[mirrored ? 2 : 1]);
+            asset->indices.push_back(vertexBase + face.mIndices[mirrored ? 1 : 2]);
         }
         
+        sub.indexCount = static_cast<uint32_t>(asset->indices.size()) - sub.indexOffset;
         asset->subMeshes.push_back(sub);
     }
     // ボーン階層をノードツリーから構築
