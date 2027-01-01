@@ -1,0 +1,11 @@
+{
+    "albedoColor": {
+        "x": 0.2,
+        "y": 0.5,
+        "z": 1,
+        "w": 0.4
+    },
+    "metallic": 0.0,
+    "roughness": 0.5,
+    "alphaMode": 2
+}

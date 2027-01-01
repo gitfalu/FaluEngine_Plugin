@@ -207,6 +207,7 @@ namespace Editor
 		}
 		if (m.cachedMaterial && m.cachedMaterial->valid)
 			drawMaterialEditor(m.cachedMaterial.get(), m.materialPath);
+		drawMaterialSlots(scene, entity);
 	}
 
 	void InspectorPanel::drawMaterialSlots(FaluEngine::Scene* scene, entt::entity entity)
@@ -228,7 +229,7 @@ namespace Editor
 		for (std::size_t i = 0; i < count; ++i)
 		{
 			ImGui::PushID(static_cast<int>(i));
-			const std::string label = i < names.size() ? names[i] : "Material" + std::to_string(i);
+			const std::string label = i < names.size() ? names[i] : "Material " + std::to_string(i);
 			FaluEngine::AssetRef ref = i < m.slotMaterials.size() ? m.slotMaterials[i] : FaluEngine::AssetRef{};
 
 			if (drawAssetRefField(label.c_str(), FaluEngine::AssetKind::Material, ref))
@@ -246,10 +247,10 @@ namespace Editor
 					drawMaterialEditor(material.get(), ref.path);
 					ImGui::TreePop();
 				}
-				ImGui::PopID();
 			}
-			ImGui::TreePop();
+			ImGui::PopID();
 		}
+		ImGui::TreePop();
 	}
 
 	void InspectorPanel::drawRigidbodyExtra(FaluEngine::Scene* scene,entt::entity entity)

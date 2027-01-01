@@ -1,0 +1,5 @@
+newmtl Body
+Kd 1 1 1
+
+newmtl Glass
+Kd 1 1 1
