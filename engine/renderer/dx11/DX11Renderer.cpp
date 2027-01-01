@@ -1855,8 +1855,8 @@ void DX11Renderer::drawInstancedBatchPBR(const RenderItem* items, uint32_t count
         m_context->IASetVertexBuffers(0, 2, vbs, strides, offsets);
         m_boundVB = vb;
 
-        for (const auto& sub : items->mesh->subMeshes)
-            m_context->DrawIndexedInstanced(sub.indexCount, n, sub.indexOffset, 0, 0);
+        const SubMesh& sub = items->mesh->subMeshes[items->subMesh];
+        m_context->DrawIndexedInstanced(sub.indexCount, n, sub.indexOffset, 0, 0);
         done += n;
     }
 }
@@ -2354,6 +2354,8 @@ void DX11Renderer::drawRenderQueue(const RenderQueue& queue)
             }
             curPass = p;
         };
+    // 同じエンティティのサブメッシュが続く間はボーン行列を送り直さない
+    const glm::mat4* uploadedBones = nullptr;
 
     auto drawItem = [&](const RenderItem& it)
         {
@@ -2372,15 +2374,18 @@ void DX11Renderer::drawRenderQueue(const RenderQueue& queue)
                 m_boundIB = ib;
             }
 
-            if (it.skinned) updateSkinningMatrices(it.bones, it.boneCount);
-
-            for (const auto& sub : it.mesh->subMeshes)
+            const SubMesh& sub = it.mesh->subMeshes[it.subMesh];
+            if(it.skinned)
             {
-                if (it.skinned)
-                    drawSkinnedSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world, it.material);
-                else
-                    drawSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world,it.material);
+                if (!it.bones || it.bones != uploadedBones)
+                {
+                    updateSkinningMatrices(it.bones, it.boneCount);
+                    uploadedBones = it.bones;
+                }
+                drawSkinnedSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world, it.material);
             }
+            else
+                drawSubMeshPBR(sub.indexOffset, sub.indexCount, *it.world,it.material);
         };
 
     const RenderItem* it = queue.begin();

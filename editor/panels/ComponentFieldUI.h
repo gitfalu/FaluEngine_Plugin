@@ -17,6 +17,13 @@ namespace FaluEngine { class Scene; struct ComponentDesc; }
 
 namespace Editor
 {
+	/// @brief アセットの参照欄を一つ描画する、複数呼び出すことで複数の参照欄の描画になる
+	/// @param label 
+	/// @param kind 
+	/// @param ref 
+	/// @return 
+	bool drawAssetRefField(const char* label, FaluEngine::AssetKind kind, FaluEngine::AssetRef& ref);
+
 	/// @brief EntityRef欄が参照するシーンを設定する	
 	/// @param scene 
 	void setFieldContext(FaluEngine::Scene* scene);

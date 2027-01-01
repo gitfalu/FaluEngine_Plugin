@@ -11,6 +11,7 @@ namespace FaluEngine {
     struct SubMesh {
         uint32_t indexOffset;
         uint32_t indexCount;
+        uint32_t materialSlot = 0; // マテリアルスロット名の添え字
     };
 
 struct MeshAsset : Asset {
@@ -19,6 +20,7 @@ struct MeshAsset : Asset {
     std::vector<SkinnedVertex> skinnedVertices;
     std::vector<uint32_t> indices;
     std::vector<SubMesh> subMeshes;
+    std::vector<std::string> materialSlotNames; // モデル側のマテリアル名
 
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer;
     Microsoft::WRL::ComPtr<ID3D11Buffer> indexBuffer;

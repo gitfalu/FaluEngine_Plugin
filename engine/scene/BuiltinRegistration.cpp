@@ -62,10 +62,28 @@ namespace FaluEngine
 			b.order(10).menuName("Mesh Component");
 			auto& mesh = b.field("meshPath", &MeshComponent::meshPath, A::Asset(AssetKind::Mesh), "Mesh Path");
 			mesh.onChanged = [](void* c) { static_cast<MeshComponent*>(c)->cachedMesh = nullptr; };
-			auto& mat = b.field("materialPath", &MeshComponent::materialPath, A::Asset(AssetKind::Material), "Material Path");
+			auto& mat = b.field("materialPath", &MeshComponent::materialPath, A::Asset(AssetKind::Material), "Material (All Slots)");
 			mat.onChanged = [](void* c) { static_cast<MeshComponent*>(c)->cachedMaterial = nullptr; };
 
 			b.field("visible", &MeshComponent::visible, {}, "Visible");
+
+			// スロット別の指定は数がモデルで決まるためInspector側で描画し、ここでは保存と読み込みのみ行う
+			b.extraJson(
+				[](MeshComponent& m, json& j) {
+					std::size_t n = m.slotMaterials.size();
+					while (n > 0 && m.slotMaterials[n - 1].empty()) --n;
+					if (n == 0) return;
+					json arr = json::array();
+					for (std::size_t i = 0; i < n; ++i) arr.push_back(m.slotMaterials[i].path);
+					j["slotMaterials"] = std::move(arr);
+				},
+				[](MeshComponent& m, const json& j) {
+					m.slotMaterials.clear();
+					auto it = j.find("slotMaterials");
+					if (it == j.end() || !it->is_array()) return;
+					for (const auto& v : *it)
+						m.slotMaterials.emplace_back(v.is_string() ? v.get<std::string>() : std::string());
+				});
 
 			b.onAdd([](Scene& scene, entt::entity e) {
 				if (scene.registry().any_of<CanvasComponent, RectTransformComponent>(e))

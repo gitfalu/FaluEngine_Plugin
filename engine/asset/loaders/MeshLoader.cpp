@@ -7,6 +7,7 @@
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -113,6 +114,16 @@ namespace FaluEngine {
 
             for (uint32_t i = 0; i < node->mNumChildren; ++i)
                 collectMeshInstances(scene, node->mChildren[i], global, out);
+        }
+
+        std::string materialSlotName(const aiScene* scene, unsigned materialIndex)
+        {
+            aiString name;
+            if (materialIndex < scene->mNumMaterials &&
+                scene->mMaterials[materialIndex]->Get(AI_MATKEY_NAME, name) == AI_SUCCESS &&
+                name.length > 0)
+                return name.C_Str();
+            return "Material " + std::to_string(materialIndex);
         }
 
         glm::vec3 safeNormalize(const glm::vec3& v, const glm::vec3& fallback)
@@ -300,9 +311,21 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
             instances.push_back({ scene->mMeshes[m],glm::mat4(1.0f) });
     }
 
+    std::stable_sort(instances.begin(), instances.end(),
+        [](const MeshInstance& a, const MeshInstance& b) {
+            return a.mesh->mMaterialIndex < b.mesh->mMaterialIndex;
+        });
+    unsigned slotMaterialIndex = 0;
+
     //====== メッシュの読み込み
     for (const MeshInstance& instance : instances) {
         const aiMesh* mesh = instance.mesh;
+
+        if (asset->materialSlotNames.empty() || mesh->mMaterialIndex != slotMaterialIndex)
+        {
+            slotMaterialIndex = mesh->mMaterialIndex;
+            asset->materialSlotNames.push_back(materialSlotName(scene, slotMaterialIndex));
+        }
 
         const glm::mat3 linear(instance.transform);
         const float det = glm::determinant(linear);
@@ -315,6 +338,7 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
 
         SubMesh sub;
         sub.indexOffset = static_cast<uint32_t>(asset->indices.size());
+        sub.materialSlot = static_cast<uint32_t>(asset->materialSlotNames.size() - 1);
 
         uint32_t vertexBase = anyBones
             ? static_cast<uint32_t>(asset->skinnedVertices.size())
@@ -398,7 +422,10 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
         }
         
         sub.indexCount = static_cast<uint32_t>(asset->indices.size()) - sub.indexOffset;
-        asset->subMeshes.push_back(sub);
+        if (!asset->subMeshes.empty() && asset->subMeshes.back().materialSlot == sub.materialSlot)
+            asset->subMeshes.back().indexCount += sub.indexCount;
+        else
+            asset->subMeshes.push_back(sub);
     }
     // ボーン階層をノードツリーから構築
     if (anyBones)
@@ -440,12 +467,13 @@ std::shared_ptr<MeshAsset> loadMesh(const std::string& path, ID3D11Device* devic
         device->CreateBuffer(&ibd, &iData, &asset->indexBuffer);
     }
 
-    LOG_INFO("MeshLoader: loaded '{}' ({} vertices, {} indices,{} bones)",
-        path, 
-        anyBones ? 
-        asset->skinnedVertices.size() : asset->vertices.size(), 
+    LOG_INFO("MeshLoader: loaded '{}' ({} vertices, {} indices,{} bones,{} materials)",
+        path,
+        anyBones ?
+        asset->skinnedVertices.size() : asset->vertices.size(),
         asset->indices.size(),
-        asset->skeleton.bones.size()
+        asset->skeleton.bones.size(),
+        asset->materialSlotNames.size()
     );
 
     return asset;

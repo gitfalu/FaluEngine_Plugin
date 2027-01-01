@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <string>
 #include <memory>
+#include <vector>
 #include <functional>
 #include "FaluEngine/NativeScript.h"
 #include "FaluEngine/Prop.h"
@@ -130,12 +131,20 @@ struct TransformComponent {
 
 // ── メッシュ参照 ───────────────────────────────────────────────────────────
 struct MeshComponent {
+    struct SlotCache
+    {
+        std::string path; // マテリアルを読み込んだ際のパス
+        std::shared_ptr<MaterialAsset> material;
+    };
+
     std::string meshPath;   // AssetManager に渡すパス
-    std::string materialPath;
+    std::string materialPath; // 個別指定がないスロットすべてに使用
+    std::vector<AssetRef> slotMaterials; // スロット番号ごとの個別指定
     bool visible = true;
 
     std::shared_ptr<MeshAsset> cachedMesh;
     std::shared_ptr<MaterialAsset> cachedMaterial;
+    std::vector<SlotCache> cachedSlotMaterials;
 };
 
 // ── カメラ ────────────────────────────────────────────────────────────────

@@ -209,6 +209,49 @@ namespace Editor
 			drawMaterialEditor(m.cachedMaterial.get(), m.materialPath);
 	}
 
+	void InspectorPanel::drawMaterialSlots(FaluEngine::Scene* scene, entt::entity entity)
+	{
+		auto& m = scene->registry().get<FaluEngine::MeshComponent>(entity);
+		if (!m.cachedMesh) return;
+
+		const auto& names = m.cachedMesh->materialSlotNames;
+		std::size_t count = names.size();
+
+		const bool hasSlot0 = !m.slotMaterials.empty() && !m.slotMaterials[0].empty();
+		if (count < 2 && !hasSlot0) return;
+		count = (std::max<std::size_t>)(count, 1);
+
+		ImGui::Separator();
+		if (!ImGui::TreeNodeEx(TR("Material Slots"), ImGuiTreeNodeFlags_DefaultOpen)) return;
+		ImGui::TextDisabled("%s", TR("Empty slots use 'Material (All Slots)'."));
+
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			ImGui::PushID(static_cast<int>(i));
+			const std::string label = i < names.size() ? names[i] : "Material" + std::to_string(i);
+			FaluEngine::AssetRef ref = i < m.slotMaterials.size() ? m.slotMaterials[i] : FaluEngine::AssetRef{};
+
+			if (drawAssetRefField(label.c_str(), FaluEngine::AssetKind::Material, ref))
+			{
+				if (i >= m.slotMaterials.size()) m.slotMaterials.resize(i + 1);
+				m.slotMaterials[i] = ref;
+				FaluEngine::SceneManager::get().markDirty();
+			}
+
+			if (!ref.empty() && i < m.cachedSlotMaterials.size() && m.cachedSlotMaterials[i].path == ref.path)
+			{
+				const auto material = m.cachedSlotMaterials[i].material;
+				if (material && material->valid && ImGui::TreeNode(TR("Edit Material")))
+				{
+					drawMaterialEditor(material.get(), ref.path);
+					ImGui::TreePop();
+				}
+				ImGui::PopID();
+			}
+			ImGui::TreePop();
+		}
+	}
+
 	void InspectorPanel::drawRigidbodyExtra(FaluEngine::Scene* scene,entt::entity entity)
 	{
 		auto& rb = scene->registry().get<FaluEngine::RigidbodyComponent>(entity);

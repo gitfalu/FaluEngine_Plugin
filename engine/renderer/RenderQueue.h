@@ -34,6 +34,7 @@ namespace FaluEngine
 		uint32_t boneCount = 0; // スキンメッシュ時のボーンの数
 		uint32_t entity = 0; // エンティティをintで保存
 		uint32_t userData = 0; // パス固有の付加情報
+		uint32_t subMesh = 0;
 		float distSq = 0.0f; // カメラからの距離の２乗
 		RenderPassType pass = RenderPassType::Opaque;
 		bool skinned = false;
@@ -76,7 +77,8 @@ namespace FaluEngine
 			for (; p < last; ++p)
 			{
 				if (p->skinned || p->mesh != first->mesh) break;
-				if (mode == SortMode::Main && (p->material != first->material || p->pass != first->pass)) break;
+				if (mode == SortMode::Main && 
+					(p->material != first->material || p->pass != first->pass || p->subMesh != first->subMesh)) break;
 			}
 			return static_cast<std::size_t>(p - first);
 		}
@@ -105,7 +107,8 @@ namespace FaluEngine
 			if (a.pass == RenderPassType::Transparent)
 			{
 				if (a.distSq != b.distSq) return a.distSq > b.distSq; // 奥から手前
-				return a.entity < b.entity;
+				if(a.entity != b.entity) return a.entity < b.entity;
+				return a.subMesh < b.subMesh;
 			}
 
 			if (a.skinned != b.skinned) return !a.skinned;
@@ -113,6 +116,7 @@ namespace FaluEngine
 			if (sa != sb) return std::less<const void*>()(sa, sb);
 			if(a.material != b.material) return std::less<const MaterialAsset*>()(a.material, b.material);
 			if (a.mesh != b.mesh) return std::less<const MeshAsset*>()(a.mesh, b.mesh);
+			if (a.subMesh != b.subMesh) return a.subMesh < b.subMesh;
 			if (a.distSq != b.distSq) return a.distSq < b.distSq;
 			return a.entity < b.entity;
 		}

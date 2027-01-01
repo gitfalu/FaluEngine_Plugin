@@ -43,6 +43,7 @@ namespace Editor
 		void addAnimatorIfNeeded(FaluEngine::Scene* scene, entt::entity entity, const std::string& meshBefore);
 
 		void drawMeshExtra(FaluEngine::Scene* scene, entt::entity entity);
+		void drawMaterialSlots(FaluEngine::Scene* scene, entt::entity entity);
 		void drawRigidbodyExtra(FaluEngine::Scene* scene, entt::entity entity);
 		void drawTerrainExtra(FaluEngine::Scene* scene, entt::entity entity,ID3D11Device* device);
 		void drawRippleExtra(FaluEngine::Scene* scene, entt::entity entity);

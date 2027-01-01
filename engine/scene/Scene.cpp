@@ -738,6 +738,56 @@ void Scene::collectLights(DX11Renderer* renderer, bool useOwnCamera)
     renderer->updateLights(lightCB);
 }
 
+namespace
+{
+    void prepareMaterial(MaterialAsset& mat)
+    {
+        if (!mat.albedoMapPath.empty() && !mat.cachedAlbedoMap)
+            mat.cachedAlbedoMap = AssetManager::get().load<ColorTextureAsset>(mat.albedoMapPath);
+        if (!mat.metallicMapPath.empty() && !mat.cachedMetallicMap)
+            mat.cachedMetallicMap = AssetManager::get().load<TextureAsset>(mat.metallicMapPath);
+        if (!mat.normalMapPath.empty() && !mat.cachedNormalMap)
+            mat.cachedNormalMap = AssetManager::get().load<TextureAsset>(mat.normalMapPath);
+        if (!mat.aoMapPath.empty() && !mat.cachedAOMap)
+            mat.cachedAOMap = AssetManager::get().load<TextureAsset>(mat.aoMapPath);
+        if (!mat.emissiveMapPath.empty() && !mat.cachedEmissiveMap)
+            mat.cachedEmissiveMap = AssetManager::get().load<ColorTextureAsset>(mat.emissiveMapPath);
+
+        if (!mat.vertexShaderPath.empty() && !mat.pixelShaderPath.empty() && !mat.cachedShader)
+        {
+            const std::string key = mat.vertexShaderPath + '|' + mat.pixelShaderPath;
+            mat.cachedShader = AssetManager::get().load<ShaderAsset>(key);
+        }
+    }
+
+    MaterialAsset* resolveSlotMaterial(MeshComponent& mesh, uint32_t slot)
+    {
+        const std::string* path = &mesh.materialPath;
+        std::shared_ptr<MaterialAsset>* cache = &mesh.cachedMaterial;
+
+        if (slot < mesh.slotMaterials.size() && !mesh.slotMaterials[slot].empty())
+        {
+            if (slot >= mesh.cachedSlotMaterials.size())
+                mesh.cachedSlotMaterials.resize(slot + 1);
+            auto& entry = mesh.cachedSlotMaterials[slot];
+            path = &mesh.slotMaterials[slot].path;
+            if (entry.path != *path)
+            {
+                entry.path = *path;
+                entry.material = nullptr;
+            }
+            cache = &entry.material;
+        }
+
+        if (!path->empty() && !*cache)
+            *cache = AssetManager::get().load<MaterialAsset>(*path);
+        if (!*cache || !(*cache)->valid) return nullptr;
+
+        prepareMaterial(**cache);
+        return cache->get();
+    }
+}
+
 void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
 {
     FALU_RENDER_SCOPE(renderer, transparentPass ? "Meshes(Transparent)" : "Meshes");
@@ -752,50 +802,27 @@ void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
 
     auto allocScope = renderer->frameAllocator().scope();
     auto meshView = m_registry.view<MeshComponent, TransformComponent>();
-    RenderQueue queue(renderer->frameAllocator(), meshView.size_hint());
 
+    std::size_t itemCapacity = 0;
     for (auto entity : meshView)
     {
         auto& mesh = meshView.get<MeshComponent>(entity);
-        auto& transform = meshView.get<TransformComponent>(entity);
-        if (!mesh.visible)continue;
-        if(!mesh.cachedMesh && mesh.meshPath.empty()) continue;
 
+        if (!mesh.visible) continue;
         if (!mesh.cachedMesh && !mesh.meshPath.empty())
             mesh.cachedMesh = AssetManager::get().load<MeshAsset>(mesh.meshPath);
+        if (mesh.cachedMesh) itemCapacity += mesh.cachedMesh->subMeshes.size();
+    }
+    RenderQueue queue(renderer->frameAllocator(), itemCapacity);
+    for(auto entity : meshView)
+    {
+        auto& mesh = meshView.get<MeshComponent>(entity);
+        auto& transform = meshView.get<TransformComponent>(entity);
+        if (!mesh.visible) continue;
         if (!mesh.cachedMesh || !mesh.cachedMesh->vertexBuffer || !mesh.cachedMesh->indexBuffer) continue;
-
-        // Load Material
-        if (!mesh.materialPath.empty() && !mesh.cachedMaterial)
-            mesh.cachedMaterial = AssetManager::get().load<MaterialAsset>(mesh.materialPath);
-
-        MaterialAsset* mat = (mesh.cachedMaterial && mesh.cachedMaterial->valid)
-            ? mesh.cachedMaterial.get() : nullptr;
-
-        if (mat)
-        {
-            if (!mat->albedoMapPath.empty() && !mat->cachedAlbedoMap)
-                mat->cachedAlbedoMap = AssetManager::get().load<ColorTextureAsset>(mat->albedoMapPath);
-            if (!mat->metallicMapPath.empty() && !mat->cachedMetallicMap)
-                mat->cachedMetallicMap = AssetManager::get().load<TextureAsset>(mat->metallicMapPath);
-            if (!mat->normalMapPath.empty() && !mat->cachedNormalMap)
-                mat->cachedNormalMap = AssetManager::get().load<TextureAsset>(mat->normalMapPath);
-            if (!mat->aoMapPath.empty() && !mat->cachedAOMap)
-                mat->cachedAOMap = AssetManager::get().load<TextureAsset>(mat->aoMapPath);
-            if (!mat->emissiveMapPath.empty() && !mat->cachedEmissiveMap)
-                mat->cachedEmissiveMap = AssetManager::get().load<ColorTextureAsset>(mat->emissiveMapPath);
-
-            if (!mat->vertexShaderPath.empty() && !mat->pixelShaderPath.empty() &&
-                !mat->cachedShader)
-            {
-                std::string key = mat->vertexShaderPath + '|' + mat->pixelShaderPath;
-                mat->cachedShader = AssetManager::get().load<ShaderAsset>(key);
-            }
-        }
 
         RenderItem item;
         item.mesh = mesh.cachedMesh.get();
-        item.material = mat;
         item.world = &transform.worldMatrix;
         item.entity = static_cast<uint32_t>(entt::to_integral(entity));
         item.skinned = item.mesh->hasSkeleton;
@@ -813,15 +840,22 @@ void Scene::renderMeshes(DX11Renderer* renderer, bool transparentPass)
                 item.boneCount = static_cast<uint32_t>(animator->boneMatrices.size());
             }
         }
-        switch (mat ? mat->alphaMode : AlphaMode::Opaque)
+        const auto& subMeshes = item.mesh->subMeshes;
+        for(uint32_t s = 0;s < static_cast<uint32_t>(subMeshes.size()); ++s)
         {
-        case AlphaMode::Cutout: item.pass = RenderPassType::AlphaTest; break;
-        case AlphaMode::Blend: item.pass = RenderPassType::Transparent; break;
-        default: item.pass = RenderPassType::Opaque; break;
+            MaterialAsset* mat = resolveSlotMaterial(mesh, subMeshes[s].materialSlot);
+            item.material = mat;
+            item.subMesh = s;
+            switch (mat ? mat->alphaMode : AlphaMode::Opaque)
+            {
+            case AlphaMode::Cutout: item.pass = RenderPassType::AlphaTest; break;
+            case AlphaMode::Blend: item.pass = RenderPassType::Transparent; break;
+            default: item.pass = RenderPassType::Opaque; break;
+            }
+            // 不透明系と半透明を別の呼び出しで描画
+            if ((item.pass == RenderPassType::Transparent) != transparentPass) continue;
+            queue.push(item);
         }
-        // 不透明系ト半透明を別の呼び出しで描画
-        if ((item.pass == RenderPassType::Transparent) != transparentPass) continue;
-        queue.push(item);
     }
     queue.sort(RenderQueue::SortMode::Main);
     renderer->drawRenderQueue(queue);

@@ -606,6 +606,10 @@ namespace Editor
 		return drawOneField(f, p);
 	}
 
+	bool drawAssetRefField(const char* label, AssetKind kind, AssetRef& ref)
+	{
+		return drawAssetField(label, kind, ref);
+	}
 	
 	void setFieldContext(FaluEngine::Scene* scene)
 	{
