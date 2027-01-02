@@ -667,12 +667,12 @@ namespace Editor
 
 		ImGui::PushID("Material");
 
-		label(TR("Albodo Color"));
+		label(TR("Albedo Color"));
 		changed |= ImGui::ColorEdit4("##Albedo", glm::value_ptr(material->albedoColor));
 		textureRow(TR("Albedo Map"), material->albedoMapPath, material->cachedAlbedoMap);
 		ImGui::Separator();
 
-		label(TR("Merallic"));
+		label(TR("Metallic"));
 		changed |= ImGui::SliderFloat("##Metallic", &material->metallic, 0.0f, 1.0f);
 		label(TR("Roughness"));
 		changed |= ImGui::SliderFloat("##Roughness", &material->roughness, 0.0f, 1.0f);
@@ -691,7 +691,7 @@ namespace Editor
 		}
 		if (material->alphaMode == FaluEngine::AlphaMode::Cutout)
 		{
-			label(TR("Alpha cutoff"));
+			label(TR("Alpha Cutoff"));
 			changed |= ImGui::SliderFloat("##AlphaCutoff", &material->alphaCutoff, 0.0f, 1.0f);
 		}
 		ImGui::Separator();
