@@ -1,4 +1,7 @@
 ﻿#include "ComponentFieldUI.h"
+#include "ComponentActions.h"
+#include "PropertyLayout.h"
+#include "FaluEngine/PropJson.h"
 #include "FaluEngine/ComponentRegistry.h"
 #include "FaluEngine/Scene.h"
 #include "FaluEngine/Component.h"
@@ -57,7 +60,7 @@ namespace Editor
 
 	struct RefRowResult { bool openPicker = false; bool cleared = false; };
 
-	static RefRowResult drawRefRow(const char* label, const std::string& shown, const std::string& tooltip, bool warn,
+	static RefRowResult drawRefRow(const std::string& shown, const std::string& tooltip, bool warn,
 		const char* payloadType, const std::function<bool(const ImGuiPayload*)>& acceptable,
 		const std::function<void(const ImGuiPayload*)>& onDrop, bool canClear)
 	{
@@ -90,9 +93,6 @@ namespace Editor
 		if (!canClear) ImGui::BeginDisabled();
 		if (ImGui::Button("x##Clear", ImVec2(clearW, 0.0f))) r.cleared = true;
 		if (!canClear) ImGui::EndDisabled();
-
-		ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
-		ImGui::TextUnformatted(label);
 		return r;
 	}
 
@@ -136,7 +136,7 @@ namespace Editor
 			: std::string(TR("(None)")) + " (" + assetKindName(kind) + ")";
 
 		const bool missing = isMissingAsset(ref.path);
-		auto r = drawRefRow(label, shown, missing ? "File not found: " + ref.path : ref.path,missing, "ASSET_PATH",
+		auto r = drawRefRow(shown, missing ? "File not found: " + ref.path : ref.path,missing, "ASSET_PATH",
 			[&](const ImGuiPayload* pl) {return assetKindMatches(kind, static_cast<const char*>(pl->Data)); },
 			[&](const ImGuiPayload* pl) {ref.path = PathResolver::normalizeAssetPath(static_cast<const char*>(pl->Data)); changed = true; },
 			has);
@@ -201,7 +201,7 @@ namespace Editor
 		}
 		else shown = "(Entity)";
 
-		auto r = drawRefRow(label, shown, ref.isSet() ? "uuid: " + std::to_string(ref.uuid) : std::string(), missing, "ENTITY_DRAG",
+		auto r = drawRefRow(shown, ref.isSet() ? "uuid: " + std::to_string(ref.uuid) : std::string(), missing, "ENTITY_DRAG",
 			[&](const ImGuiPayload* pl) {
 				if (!scene || pl->DataSize != sizeof(entt::entity)) return false;
 				const entt::entity e = *static_cast<const entt::entity*>(pl->Data);
@@ -274,7 +274,7 @@ namespace Editor
 		return changed;
 	}
 
-	static bool drawOneField(const FieldDesc& f, void* p)
+	static bool drawOneField(const FieldDesc& f, void* p, bool modified = false, float trailing = 0.0f)
 	{
 		bool changed = false;
 		const FieldAttr& a = f.attr;
@@ -284,23 +284,24 @@ namespace Editor
 		const float lo = ranged ? a.min : 0.0f;
 		const float hi = ranged ? a.max : 0.0f;
 
+		PropertyLayout::label(lbl, a.tooltip ? TR(a.tooltip) : nullptr, modified, trailing);
 		if (a.readOnly) ImGui::BeginDisabled();
 		switch (f.type)
 		{
 		case FieldType::Bool:
-			changed |= ImGui::Checkbox(lbl, static_cast<bool*>(p));
+			changed |= ImGui::Checkbox("##v", static_cast<bool*>(p));
 			break;
 		case FieldType::Int:
-			if (!f.options.empty()) { changed |= drawEnumField(lbl, f.options, *static_cast<int*>(p)); break; }
-			if (a.slider && ranged) { changed |= ImGui::SliderInt(lbl, static_cast<int*>(p), (int)a.min, (int)a.max); break; }
-			if (a.items) { changed |= ImGui::Combo(lbl, static_cast<int*>(p), a.items); break; }
-			changed |= ImGui::DragInt(lbl, static_cast<int*>(p), a.speed > 0 ? a.speed : 1.0f,
+			if (!f.options.empty()) { changed |= drawEnumField("##v", f.options, *static_cast<int*>(p)); break; }
+			if (a.slider && ranged) { changed |= ImGui::SliderInt("##v", static_cast<int*>(p), (int)a.min, (int)a.max); break; }
+			if (a.items) { changed |= ImGui::Combo("##v", static_cast<int*>(p), a.items); break; }
+			changed |= ImGui::DragInt("##v", static_cast<int*>(p), a.speed > 0 ? a.speed : 1.0f,
 				ranged ? (int)a.min : 0, ranged ? (int)a.max : 0);
 			break;
 		case FieldType::UInt:
 		{
 			int v = static_cast<int>(*static_cast<uint32_t*>(p));
-			if (ImGui::DragInt(lbl, &v, a.speed > 0 ? a.speed : 1.0f,
+			if (ImGui::DragInt("##v", &v, a.speed > 0 ? a.speed : 1.0f,
 				ranged ? (int)a.min : 0, ranged ? (int)a.max : 0))
 			{
 				*static_cast<uint32_t*>(p) = static_cast<uint32_t>((std::max)(v, 0));
@@ -310,28 +311,28 @@ namespace Editor
 		}
 		case FieldType::Float:
 			if (a.slider && ranged)
-				changed |= ImGui::SliderFloat(lbl, static_cast<float*>(p), a.min, a.max, a.format ? a.format : "%.3f");
+				changed |= ImGui::SliderFloat("##v", static_cast<float*>(p), a.min, a.max, a.format ? a.format : "%.3f");
 			else
-				changed |= ImGui::DragFloat(lbl, static_cast<float*>(p),
+				changed |= ImGui::DragFloat("##v", static_cast<float*>(p),
 					a.speed > 0 ? a.speed : (ranged ? (a.max - a.min) / 200.0f : 0.01f),
 					a.min, ranged ? a.max : 0.0f, a.format ? a.format : "%.3f");
 			break;
 		case FieldType::Vec2:
-			changed |= ImGui::DragFloat2(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
+			changed |= ImGui::DragFloat2("##v", static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
 			break;
 		case FieldType::Vec3:
-			changed |= a.color ? ImGui::ColorEdit3(lbl, static_cast<float*>(p))
-				: ImGui::DragFloat3(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
+			changed |= a.color ? ImGui::ColorEdit3("##v", static_cast<float*>(p))
+				: ImGui::DragFloat3("##v", static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
 			break;
 		case FieldType::Vec4:
-			changed |= a.color ? ImGui::ColorEdit4(lbl, static_cast<float*>(p))
-				: ImGui::DragFloat4(lbl, static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
+			changed |= a.color ? ImGui::ColorEdit4("##v", static_cast<float*>(p))
+				: ImGui::DragFloat4("##v", static_cast<float*>(p), a.speed > 0 ? a.speed : 0.01f, lo, hi);
 			break;
 		case FieldType::Asset:
-			changed |= drawAssetField(lbl, a.assetKind, *static_cast<AssetRef*>(p));
+			changed |= drawAssetField("##v", a.assetKind, *static_cast<AssetRef*>(p));
 			break;
 		case FieldType::Entity:
-			changed |= drawEntityField(lbl, *static_cast<EntityRef*>(p));
+			changed |= drawEntityField("##v", *static_cast<EntityRef*>(p));
 			break;
 		case FieldType::String:
 		{
@@ -340,12 +341,12 @@ namespace Editor
 			if (a.assetKind != AssetKind::Any)
 			{
 				AssetRef ref(str);
-				if (drawAssetField(lbl, a.assetKind, ref)) { str = ref.path; changed = true; }
+				if (drawAssetField("##v", a.assetKind, ref)) { str = ref.path; changed = true; }
 				break;
 			}
 			char buf[512];
 			strncpy_s(buf, str.c_str(), sizeof(buf));
-			if (ImGui::InputText(lbl, buf, sizeof(buf))) { str = buf; changed = true; }
+			if (ImGui::InputText("##v", buf, sizeof(buf))) { str = buf; changed = true; }
 			break;
 		}
 		}
@@ -355,7 +356,7 @@ namespace Editor
 		return changed;
 	}
 
-	static bool drawField(const FieldDesc& f, void* p);
+	static bool drawField(const FieldDesc& f, void* p,bool modified = false);
 
 	static bool drawChildren(const FieldDesc& f, void* p) { return drawFields(f.children, p); }
 
@@ -492,11 +493,9 @@ namespace Editor
 				}
 				else
 				{
-					ImGui::PushItemWidth((std::max)(ImGui::CalcItemWidth() - gripW - removeW - st.ItemInnerSpacing.x * 2.0f, 40.0f));
 					FieldDesc e = f;
 					e.name = idx; e.isArray = false; e.isVector = false;
-					changed |= drawOneField(e, elem);
-					ImGui::PopItemWidth();
+					changed |= drawOneField(e, elem, false, removeW + st.ItemInnerSpacing.x);
 					ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
 					if (ImGui::Button("-##remove", ImVec2(removeW, 0.0f))) removeAt = static_cast<int>(i);
 				}
@@ -542,10 +541,11 @@ namespace Editor
 			ImGui::TreePop();
 		}
 		ImGui::PopID();
+		PropertyLayout::takeContextRequest();
 		return changed;
 	}
 
-	static bool drawField(const FieldDesc& f, void* p)
+	static bool drawField(const FieldDesc& f, void* p, bool modified)
 	{
 		if (f.isVector) return drawListField(f, p);
 
@@ -603,12 +603,16 @@ namespace Editor
 			}
 			return changed;
 		}
-		return drawOneField(f, p);
+		return drawOneField(f, p, modified);
 	}
 
 	bool drawAssetRefField(const char* label, AssetKind kind, AssetRef& ref)
 	{
-		return drawAssetField(label, kind, ref);
+		ImGui::PushID(label);
+		PropertyLayout::label(label);
+		const bool changed = drawAssetField("##v", kind, ref);
+		ImGui::PopID();
+		return changed;
 	}
 	
 	void setFieldContext(FaluEngine::Scene* scene)
@@ -616,7 +620,15 @@ namespace Editor
 		g_fieldScene = scene;
 	}
 
-	bool drawFields(const std::vector<FaluEngine::FieldDesc>& fields, void* base)
+	bool fieldMatches(const ImGuiTextFilter& filter, const FaluEngine::FieldDesc& f)
+	{
+		const std::string label = f.label.empty() ? prettify(f.name) : f.label;
+		return filter.PassFilter(label.c_str()) || filter.PassFilter(TR(label.c_str()))
+			|| filter.PassFilter(f.name.c_str());
+	}
+
+	bool drawFields(const std::vector<FaluEngine::FieldDesc>& fields, void* base,
+		const nlohmann::json* defaults, const ImGuiTextFilter* filter)
 	{
 		bool changed = false;
 		const char* openGroup = nullptr;
@@ -628,10 +640,14 @@ namespace Editor
 				return std::strcmp(x, y) == 0;
 			};
 
+		nlohmann::json current = nlohmann::json::object();
+		if (defaults) propsToJson(fields, base, current);
+
 		for (auto& f : fields)
 		{
 			if (f.attr.hidden) continue;
 			if (f.visibleIf && !f.visibleIf(base)) continue;
+			if (filter && !fieldMatches(*filter, f)) continue;
 			if (!sameGroup(f.attr.group, openGroup))
 			{
 				if (openGroup && groupOpen) ImGui::TreePop();
@@ -644,17 +660,29 @@ namespace Editor
 
 			ImGui::PushID(f.name.c_str());
 			bool edited = false;
+			const bool modified = defaults && !f.attr.readOnly && defaults->contains(f.name)
+				&& current[f.name] != (*defaults)[f.name];
+			PropertyLayout::takeContextRequest();
 			if (f.getter)
 			{
 				alignas(16) unsigned char buf[kPropertyBufferSize] = {};
 				f.getter(base, buf);
-				edited = drawField(f, buf);
+				edited = drawField(f, buf, modified);
 				if (edited) f.setter(base, buf);
 			}
-			else edited = drawField(f, fieldPtr(f, base));
-			ImGui::PopID();
+			else edited = drawField(f, fieldPtr(f, base), modified);
 
 			if (edited && f.onChanged) f.onChanged(base);
+
+			if (PropertyLayout::takeContextRequest() && defaults) ImGui::OpenPopup("##fieldMenu");
+			if (ImGui::BeginPopup("##fieldMenu"))
+			{
+				if(ImGui::MenuItem(TR("Reset to default"),nullptr,false,modified)
+					&& ComponentActions::applyField(f,base,*defaults))
+					edited = true;
+				ImGui::EndPopup();
+			}
+			ImGui::PopID();
 			changed |= edited;
 		}
 		if (openGroup && groupOpen) ImGui::TreePop();
@@ -662,9 +690,12 @@ namespace Editor
 		return changed;
 	}
 
-	bool drawComponentFields(const FaluEngine::ComponentDesc& desc, void* component)
+	bool drawComponentFields(const FaluEngine::ComponentDesc& desc, void* component,
+		const ImGuiTextFilter* filter)
 	{
-		return drawFields(desc.fields, component);
+		if (desc.fields.empty()) return false;
+		const nlohmann::json defaults = ComponentActions::defaultValues(desc);
+		return drawFields(desc.fields, component, &defaults, filter);
 	}
 
 	bool canRemoveComponent(FaluEngine::Scene* scene, entt::entity entity, entt::id_type typeId, const char* label)

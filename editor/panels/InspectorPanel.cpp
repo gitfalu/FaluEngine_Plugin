@@ -5,6 +5,8 @@
 #include "FaluEngine/Localization.h"
 #include "FaluEngine/ComponentRegistry.h"
 #include "ComponentFieldUI.h"
+#include "ComponentActions.h"
+#include "PropertyLayout.h"
 #include "FaluEngine/Prefab.h"
 #include "FaluEngine/PropJson.h"
 #include "FaluEngine/NativeScriptRegistry.h"
@@ -57,14 +59,14 @@ namespace Editor
 
 		char catbuf[128];
 		strncpy_s(catbuf, tag.category.c_str(), sizeof(catbuf));
-		ImGui::SetNextItemWidth(150.0f);
-		if (ImGui::InputText(TR("Category (Tag)"), catbuf, sizeof(catbuf)))
+		Editor::PropertyLayout::label(TR("Category (Tag)"));
+		if (ImGui::InputText("##Category", catbuf, sizeof(catbuf)))
 			tag.category = catbuf;
 
 		//===== 物理の衝突レイヤー
 		{
-			ImGui::SetNextItemWidth(150.0f);
-			ImGui::SliderInt(TR("Layer"), &tag.layer, 0, 31);
+			Editor::PropertyLayout::label(TR("Layer"));
+			ImGui::SliderInt("##Layer", &tag.layer, 0, 31);
 		}
 
 		//== Prefab ===
@@ -95,6 +97,16 @@ namespace Editor
 
 		ImGui::Separator();
 
+		const float clearW = ImGui::GetFrameHeight();
+		ImGui::SetNextItemWidth(-(clearW + ImGui::GetStyle().ItemInnerSpacing.x));
+		if (ImGui::InputTextWithHint("##PropFilter", TR("Search properties..."),
+			m_filter.InputBuf, sizeof(m_filter.InputBuf)))
+			m_filter.Build();
+		const bool filterActive = ImGui::IsItemActive();
+		ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+		if (ImGui::Button("x##PropFilterClear", { clearW,0.0f }))
+			m_filter.Clear();
+
 		drawComponents(scene, selected, device);
 
 		ImGui::Spacing();
@@ -109,43 +121,56 @@ namespace Editor
 			ImGui::EndPopup();
 		}
 
-		if (ImGui::IsAnyItemActive())
+		if (ImGui::IsAnyItemActive() && !filterActive)
 			FaluEngine::SceneManager::get().markDirty();
 
 		ImGui::End();
 	}
 
-	void InspectorPanel::drawComponents(FaluEngine::Scene* scene,entt::entity entity,ID3D11Device* device)
+	void InspectorPanel::drawComponents(FaluEngine::Scene* scene, entt::entity entity, ID3D11Device* device)
 	{
 		auto& reg = scene->registry();
+		const bool filtering = m_filter.IsActive();
+		bool anyShown = false;
+
+
+		ImGui::PushID(filtering ? "filtered" : "all");
 		for (const auto& d : FaluEngine::ComponentRegistry::get().all())
 		{
 			if (!d.showInInspector || !d.has(reg, entity)) continue;
 
-			if(d.typeId == typeOf<FaluEngine::TransformComponent>() &&
+			const bool nameMatched = !filtering || m_filter.PassFilter(d.displayName.c_str())
+				|| m_filter.PassFilter(TR(d.displayName.c_str()));
+			if (!nameMatched && !hasMatchingField(d, scene, entity)) continue;
+			m_fieldFilter = nameMatched ? nullptr : &m_filter;
+
+			if (d.typeId == typeOf<FaluEngine::TransformComponent>() &&
 				reg.all_of<FaluEngine::RectTransformComponent>(entity))
 			{
 				ImGui::TextDisabled("UI element: Transform is not used. Edit 'RectTransform' below.");
 				continue;
 			}
+			anyShown = true;
 
 			ImGui::PushID(static_cast<int>(d.typeId));
 			bool keepOpen = true;
 			const bool opened = ImGui::CollapsingHeader(TR(d.displayName.c_str()),
 				d.removable ? &keepOpen : nullptr, ImGuiTreeNodeFlags_DefaultOpen);
-			if(!keepOpen)
+			if (drawComponentMenu(scene, entity, d)) keepOpen = false;
+
+			if (!keepOpen)
 			{
-				if(canRemoveComponent(scene,entity,d.typeId,d.displayName.c_str()))
+				if (canRemoveComponent(scene, entity, d.typeId, d.displayName.c_str()))
 				{
-					d.remove(reg ,entity);
+					d.remove(reg, entity);
 					FaluEngine::SceneManager::get().markDirty();
 				}
 			}
-			else if(opened)
+			else if (opened)
 			{
 				std::string meshBefore;
 				if (auto* m = reg.try_get<FaluEngine::MeshComponent>(entity)) meshBefore = m->meshPath;
-				if (drawComponentFields(d, d.getRaw(reg, entity)))
+				if (drawComponentFields(d, d.getRaw(reg, entity),m_fieldFilter))
 				{
 					FaluEngine::SceneManager::get().markDirty();
 					if (d.typeId == typeOf<FaluEngine::AnimatorComponent>())
@@ -155,10 +180,72 @@ namespace Editor
 				if (d.typeId == typeOf<FaluEngine::MeshComponent>())
 					addAnimatorIfNeeded(scene, entity, meshBefore);
 
-				drawComponentExtra(scene, entity, d.typeId, device);
+				if (!m_fieldFilter || d.typeId == typeOf<FaluEngine::NativeScriptComponent>())
+					drawComponentExtra(scene, entity, d.typeId, device);
 			}
 			ImGui::PopID();
 		}
+		ImGui::PopID();
+		m_fieldFilter = nullptr;
+
+		if (filtering && !anyShown)
+			ImGui::TextDisabled("%s", TR("No matching property"));
+	}
+
+	bool InspectorPanel::hasMatchingField(const FaluEngine::ComponentDesc& desc,
+		FaluEngine::Scene* scene, entt::entity entity) const
+	{
+		auto& reg = scene->registry();
+		void* component = desc.getRaw(reg, entity);
+		for (const auto& f : desc.fields)
+		{
+			if (f.attr.hidden || (f.visibleIf && !f.visibleIf(component))) continue;
+			if (fieldMatches(m_filter, f)) return true;
+		}
+
+		if (desc.typeId == typeOf<FaluEngine::NativeScriptComponent>())
+		{
+			const auto& name = reg.get<FaluEngine::NativeScriptComponent>(entity).scriptName;
+			if (name.empty()) return false;
+			for (const auto& f : FaluEngine::NativeScriptRegistry::get().getFields(name))
+				if (fieldMatches(m_filter, f)) return true;
+		}
+		return false;
+	}
+
+	bool InspectorPanel::drawComponentMenu(FaluEngine::Scene* scene,entt::entity entity,
+		const FaluEngine::ComponentDesc& desc)
+	{
+		if (!ImGui::BeginPopupContextItem("##componentMenu")) return false;
+
+		auto& reg = scene->registry();
+		void* component = desc.getRaw(reg, entity);
+		const bool hasFields = !desc.fields.empty();
+
+		bool writable = hasFields;
+		if (const auto* rb = reg.try_get<FaluEngine::RigidbodyComponent>(entity);
+			rb && desc.typeId == typeOf<FaluEngine::RigidbodyComponent>())
+			writable = writable && rb->shape != FaluEngine::ColliderShape::HeightField;
+
+		bool changed = false;
+		if (ImGui::MenuItem(TR("Reset Component"), nullptr, false, writable))
+			changed = ComponentActions::applyValues(desc, component, ComponentActions::defaultValues(desc));
+		if (ImGui::MenuItem(TR("Copy Values"), nullptr, false, hasFields))
+			ComponentActions::copy(desc, component);
+		if (ImGui::MenuItem(TR("Paste Values"), nullptr, false, writable && ComponentActions::canPaste(desc)))
+			changed = ComponentActions::paste(desc, component);
+		ImGui::Separator();
+		const bool remove = ImGui::MenuItem(TR("Remove Component"), nullptr, false, desc.removable);
+
+		if (changed)
+		{
+			FaluEngine::SceneManager::get().markDirty();
+			if (desc.typeId == typeOf<FaluEngine::AnimatorComponent>())
+				scene->sampleAnimationPoses();
+		}
+		ImGui::EndPopup();
+		return remove;
+
 	}
 
 	void InspectorPanel::addAnimatorIfNeeded(FaluEngine::Scene* scene, entt::entity entity, const std::string& meshBefore)
@@ -308,13 +395,16 @@ namespace Editor
 
 			const char* brushModes[] = { "Raise","Lower","Flatten","Smooth" };
 			int brushMode = static_cast<int>(tool.mode);
-			if (ImGui::Combo(TR("Brush Mode"), &brushMode, brushModes, 4))
+			Editor::PropertyLayout::label(TR("Brush Mode"));
+			if (ImGui::Combo("##BrushMode", &brushMode, brushModes, 4))
 			{
 				tool.mode = static_cast<Editor::BrushMode>(brushMode);
 			}
 
-			ImGui::DragFloat(TR("Brush Radius"), &tool.radius, 0.1f, 0.1f, 500.0f);
-			ImGui::DragFloat(TR("Brush Strength"), &tool.strength, 0.05f, 0.01f, 100.0f);
+			Editor::PropertyLayout::label(TR("Brush Radius"));
+			ImGui::DragFloat("##BrushRadius", &tool.radius, 0.1f, 0.1f, 500.0f);
+			Editor::PropertyLayout::label(TR("Brush Strength"));
+			ImGui::DragFloat("##BrushStrength", &tool.strength, 0.05f, 0.01f, 100.0f);
 
 			ImGui::TextDisabled(TR("SceneView上でLMBドラッグで編集 / Shiftで反転(Raise/Lowerのみ)"));
 
@@ -404,7 +494,8 @@ namespace Editor
 		auto names = FaluEngine::NativeScriptRegistry::get().getRegisteredNames();
 		std::string current = nsc.scriptName.empty() ? "(None)" : nsc.scriptName;
 
-		if (ImGui::BeginCombo(TR("Script"), current.c_str()))
+		Editor::PropertyLayout::label(TR("Script"));
+		if (ImGui::BeginCombo("##NativeScript", current.c_str()))
 		{
 			for (auto& name : names)
 			{
@@ -430,15 +521,18 @@ namespace Editor
 				ImGui::Separator();
 				if (nsc.instance)
 				{
-					drawFields(fields, static_cast<void*>(nsc.instance.get()));
+					drawFields(fields, static_cast<void*>(nsc.instance.get()),nullptr,m_fieldFilter);
 				}
 				else if (nsc.factory)
 				{
 					auto tmp = nsc.factory();
 					if (tmp)
 					{
+						nlohmann::json defaults = nlohmann::json::object();
+						FaluEngine::propsToJson(fields, static_cast<void*>(tmp.get()), defaults);
+
 						FaluEngine::loadScriptFields(nsc, *tmp);
-						if (drawFields(fields, static_cast<void*>(tmp.get())))
+						if (drawFields(fields, static_cast<void*>(tmp.get()), &defaults, m_fieldFilter))
 						{
 							FaluEngine::storeScriptFields(nsc, *tmp);
 							FaluEngine::SceneManager::get().markDirty();
@@ -529,226 +623,102 @@ namespace Editor
 		if (!material) return;
 
 		ImGui::Separator();
-		if (ImGui::CollapsingHeader("Mateiral (PBR)", ImGuiTreeNodeFlags_DefaultOpen))
+		
+		if (!ImGui::CollapsingHeader(TR("Material (PBR)"), ImGuiTreeNodeFlags_DefaultOpen)) return;
+
+		bool changed = false;
+		using Editor::PropertyLayout::label;
+
+		auto textureRow = [&](const char* name, std::string& path, auto& cache)
+			{
+				FaluEngine::AssetRef ref(path);
+				if (!drawAssetRefField(name, FaluEngine::AssetKind::Texture, ref)) return;
+				path = ref.path;
+				cache = nullptr;
+				changed = true;
+			};
+
+		auto shaderRow = [&](const char* name, std::string& path)
+			{
+				ImGui::PushID(name);
+				label(name);
+				char buf[512];
+				strncpy_s(buf, path.c_str(), sizeof(buf));
+				std::string next = path;
+				if (ImGui::InputText("##path", buf, sizeof(buf), ImGuiInputTextFlags_EnterReturnsTrue))
+					next = buf;
+				if (ImGui::BeginDragDropTarget())
+				{
+					if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
+					{
+						const char* dropped = static_cast<const char*>(payload->Data);
+						if (std::filesystem::path(dropped).extension() == ".hlsl") next = dropped;
+					}
+					ImGui::EndDragDropTarget();
+				}
+				if (next != path)
+				{
+					path = next;
+					material->cachedShader = nullptr;
+					changed = true;
+				}
+				ImGui::PopID();
+			};
+
+		ImGui::PushID("Material");
+
+		label(TR("Albodo Color"));
+		changed |= ImGui::ColorEdit4("##Albedo", glm::value_ptr(material->albedoColor));
+		textureRow(TR("Albedo Map"), material->albedoMapPath, material->cachedAlbedoMap);
+		ImGui::Separator();
+
+		label(TR("Merallic"));
+		changed |= ImGui::SliderFloat("##Metallic", &material->metallic, 0.0f, 1.0f);
+		label(TR("Roughness"));
+		changed |= ImGui::SliderFloat("##Roughness", &material->roughness, 0.0f, 1.0f);
+		textureRow(TR("Metallic/Roughness Map (R=Metal,G=Rough)"), material->metallicMapPath, material->cachedMetallicMap);
+		textureRow(TR("Normal Map"), material->normalMapPath, material->cachedNormalMap);
+		textureRow(TR("AO Map"), material->aoMapPath, material->cachedAOMap);
+		ImGui::Separator();
+
+		const char* modes[] = { "Opaque", "Cutoff","Blend" };
+		int mode = static_cast<int>(material->alphaMode);
+		label(TR("Alpha Mode"));
+		if (ImGui::Combo("##AlphaMode", &mode, modes, IM_ARRAYSIZE(modes)))
 		{
-			bool changed = false;
-
-			//=== Albedo ====
-			ImGui::Text(TR("Albedo Color"));
-			if (ImGui::ColorEdit4("##Albedo", glm::value_ptr(material->albedoColor)))
-				changed = true;
-
-			ImGui::Text(TR("Albedo Map"));
-			ImGui::SameLine();
-			char albedoBuf[512];
-			strncpy_s(albedoBuf, material->albedoMapPath.c_str(), sizeof(albedoBuf));
-			ImGui::SetNextItemWidth(-1);
-			if (ImGui::InputText("##AlbedoMap", albedoBuf, sizeof(albedoBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				material->albedoMapPath = albedoBuf;
-				material->cachedAlbedoMap = nullptr;
-				changed = true;
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-				{
-					material->albedoMapPath = static_cast<const char*>(payload->Data);
-					material->cachedAlbedoMap = nullptr;
-					changed = true;
-				}
-				ImGui::EndDragDropTarget();
-			}
-
-			ImGui::Separator();
-
-			//=== Metallic / Roughness ====
-			if (ImGui::SliderFloat(TR("Metallic"), &material->metallic, 0.0f, 1.0f)) changed = true;
-			if (ImGui::SliderFloat(TR("Roughness"), &material->roughness, 0.0f, 1.0f)) changed = true;
-
-			ImGui::Text(TR("Metallic/Roughness Map (R=Metal,G=Rough)"));
-			ImGui::SameLine();
-			char metalBuf[512];
-			strncpy_s(metalBuf, material->metallicMapPath.c_str(), sizeof(metalBuf));
-			ImGui::SetNextItemWidth(-1);
-			if (ImGui::InputText("##MetallicMap", metalBuf, sizeof(metalBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				material->metallicMapPath = metalBuf;
-				material->cachedMetallicMap = nullptr;
-				changed = true;
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-				{
-					material->metallicMapPath = static_cast<const char*>(payload->Data);
-					material->cachedMetallicMap = nullptr;
-					changed = true;
-				}
-				ImGui::EndDragDropTarget();
-			}
-			ImGui::Separator();
-
-			//==== Normal Map =====
-			ImGui::Text(TR("Normal Map"));
-			ImGui::SameLine();
-			char normalBuf[512];
-			strncpy_s(normalBuf, material->normalMapPath.c_str(), sizeof(normalBuf));
-			ImGui::SetNextItemWidth(-1);
-			if (ImGui::InputText("##NormalMap", normalBuf, sizeof(normalBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				material->normalMapPath = normalBuf;
-				material->cachedNormalMap = nullptr;
-				changed = true;
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-				{
-					material->normalMapPath = static_cast<const char*>(payload->Data);
-					material->cachedNormalMap = nullptr;
-					changed = true;
-				}
-				ImGui::EndDragDropTarget();
-			}
-
-			//==== AO Map =====
-			ImGui::Text(TR("AO Map"));
-			ImGui::SameLine();
-			char aoBuf[512];
-			strncpy_s(aoBuf, material->aoMapPath.c_str(), sizeof(aoBuf));
-			ImGui::SetNextItemWidth(-1);
-			if (ImGui::InputText("##AOMap", aoBuf, sizeof(aoBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				material->aoMapPath = aoBuf;
-				material->cachedAOMap = nullptr;
-				changed = true;
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-				{
-					material->aoMapPath = static_cast<const char*>(payload->Data);
-					material->cachedAOMap = nullptr;
-					changed = true;
-				}
-				ImGui::EndDragDropTarget();
-			}
-
-			ImGui::Separator();
-
-			//===== Render Mode ======
-			{
-				const char* modes[] = { "Opaque","Cutoff","Blend" };
-				int mode = static_cast<int>(material->alphaMode);
-				if (ImGui::Combo(TR("Alpha Mode"), &mode, modes, IM_ARRAYSIZE(modes)))
-				{
-					material->alphaMode = static_cast<FaluEngine::AlphaMode>(mode);
-					changed = true;
-				}
-				if (material->alphaMode == FaluEngine::AlphaMode::Cutout &&
-					ImGui::SliderFloat(TR("Alpha Cutoff"), &material->alphaCutoff, 0.0f, 1.0f))
-					changed = true;
-			}
-
-			ImGui::Separator();
-
-			//==== Emissive =====
-			if (ImGui::ColorEdit3(TR("Emissive Color"), glm::value_ptr(material->emissiveColor)))
-				changed = true;
-			if (ImGui::DragFloat(TR("Emissive Strength"), &material->emissiveStrength, 0.01f, 0.0f, 50.0f))
-				changed = true;
-
-			ImGui::Text(TR("Emissive Map"));
-			ImGui::SameLine();
-			char emissiveBuf[512];
-			strncpy_s(emissiveBuf, material->emissiveMapPath.c_str(), sizeof(emissiveBuf));
-			ImGui::SetNextItemWidth(-1);
-			if (ImGui::InputText("##EmissiveMap", emissiveBuf, sizeof(emissiveBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				material->emissiveMapPath = emissiveBuf;
-				material->cachedEmissiveMap = nullptr;
-				changed = true;
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-				{
-					material->emissiveMapPath = static_cast<const char*>(payload->Data);
-					material->cachedEmissiveMap = nullptr;
-					changed = true;
-				}
-				ImGui::EndDragDropTarget();
-			}
-			ImGui::Separator();
-
-			//=== Custom Shader ====
-			ImGui::Text(TR("Vertex Shader (optional)"));
-			ImGui::SameLine();
-			char vsBuf[512];
-			strncpy_s(vsBuf, material->vertexShaderPath.c_str(), sizeof(vsBuf));
-			ImGui::SetNextItemWidth(-1);
-			if (ImGui::InputText("###VSPath", vsBuf, sizeof(vsBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				material->vertexShaderPath = vsBuf;
-				material->cachedShader = nullptr;
-				changed = true;
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-				{
-					material->vertexShaderPath = static_cast<const char*>(payload->Data);
-					material->cachedShader = nullptr;
-					changed = true;
-				}
-				ImGui::EndDragDropTarget();
-			}
-
-			ImGui::Text(TR("Pixel Shader (optional)"));
-			ImGui::SameLine();
-			char psBuf[512];
-			strncpy_s(psBuf, material->pixelShaderPath.c_str(), sizeof(psBuf));
-			ImGui::SetNextItemWidth(-1);
-			if (ImGui::InputText("###PSPath", psBuf, sizeof(psBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				material->pixelShaderPath = psBuf;
-				material->cachedShader = nullptr;
-				changed = true;
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-				{
-					material->pixelShaderPath = static_cast<const char*>(payload->Data);
-					material->cachedShader = nullptr;
-					changed = true;
-				}
-				ImGui::EndDragDropTarget();
-			}
-
-			//=== Save Button =====
-			ImGui::Spacing();
-			if (ImGui::Button(TR("Save Material"), { -1,0 }))
-			{
-				if (!materialPath.empty())
-				{
-					FaluEngine::saveMaterial(materialPath, *material);
-				}
-			}
-
-			if (changed)
-			{
-				ImGui::TextColored({ 1.0f,0.8f,0.3f,1.0f },
-					"Modified (not saved yet)");
-			}
+			material->alphaMode = static_cast<FaluEngine::AlphaMode>(mode);
+			changed = true;
 		}
+		if (material->alphaMode == FaluEngine::AlphaMode::Cutout)
+		{
+			label(TR("Alpha cutoff"));
+			changed |= ImGui::SliderFloat("##AlphaCutoff", &material->alphaCutoff, 0.0f, 1.0f);
+		}
+		ImGui::Separator();
+
+		label(TR("Emissive Color"));
+		changed |= ImGui::ColorEdit3("##EmissiveColor", glm::value_ptr(material->emissiveColor));
+		label(TR("Emissive Strength"));
+		changed |= ImGui::DragFloat("##EmissiveStrength", &material->emissiveStrength,0.01f,0.0f,50.0f);
+		textureRow(TR("Emissive Map"), material->emissiveMapPath, material->cachedEmissiveMap);
+		ImGui::Separator();
+
+		shaderRow(TR("Vertex Shader (optional)"), material->vertexShaderPath);
+		shaderRow(TR("Pixel Shader (optional)"), material->pixelShaderPath);
+
+		if (changed && !materialPath.empty())
+			m_unsavedMaterials.insert(materialPath);
+
+		ImGui::Spacing();
+		if (ImGui::Button(TR("Save Material"), { -1,0 }) && !materialPath.empty())
+		{
+			if (FaluEngine::saveMaterial(materialPath, *material))
+				m_unsavedMaterials.erase(materialPath);
+		}
+		
+		if (m_unsavedMaterials.count(materialPath))
+			ImGui::TextColored({ 1.0f,0.8f,0.3f,1.0f }, "%s", TR("Modified (not saved yet)"));
+
+		ImGui::PopID();
 	}
 }

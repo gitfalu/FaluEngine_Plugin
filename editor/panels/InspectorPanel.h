@@ -6,6 +6,8 @@
 #include <entt/entt.hpp>
 #include "../prefab/PrefabActions.h"
 #include <utility>
+#include <string>
+#include <unordered_map>
 #include <d3d11.h>
 #include <glm/gtc/quaternion.hpp>
 
@@ -13,6 +15,7 @@ namespace FaluEngine
 {
 	class Scene;
 	struct MaterialAsset;
+	struct ComponentDesc;
 }
 
 namespace Editor
@@ -27,7 +30,26 @@ namespace Editor
 
 	private:
 		PrefabActions::Request m_prefabRequest;
+		ImGuiTextFilter m_filter;
+		/// @brief 項目だけが一致したコンポーネントの描画中に指定
+		const ImGuiTextFilter* m_fieldFilter = nullptr;
+		/// @brief 編集後に保存していないマテリアル
+		std::unordered_set<std::string> m_unsavedMaterials;
 	private:
+		/// @brief 
+		/// @param desc 
+		/// @param scene 
+		/// @param entity 
+		/// @return 
+		[[nodiscard]] bool hasMatchingField(const FaluEngine::ComponentDesc& desc,
+			FaluEngine::Scene* scene, entt::entity entity) const;
+		/// @brief 見出しの右クリックメニュー
+		/// @param scene 
+		/// @param entity 
+		/// @param desc 
+		/// @return 
+		bool drawComponentMenu(FaluEngine::Scene* scene, entt::entity entity,
+			const FaluEngine::ComponentDesc& desc);
 		/// @brief ComponentRegistryの登録順に所有するすべてのコンポーネントを表示
 		/// @param scene 
 		/// @param entity 

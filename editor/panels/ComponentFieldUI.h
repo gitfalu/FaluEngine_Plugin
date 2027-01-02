@@ -11,7 +11,10 @@
 #include <string>
 
 #include <FaluEngine/Prop.h>
+#include <nlohmann/json_fwd.hpp>
 #include <vector>
+
+struct ImGuiTextFilter;
 
 namespace FaluEngine { class Scene; struct ComponentDesc; }
 
@@ -32,13 +35,17 @@ namespace Editor
 	/// @param fields 
 	/// @param base 
 	/// @return 
-	bool drawFields(const std::vector<FaluEngine::FieldDesc>& fields, void* base);
+	bool drawFields(const std::vector<FaluEngine::FieldDesc>& fields, void* base,
+		const nlohmann::json* defaults = nullptr, const ImGuiTextFilter* filter = nullptr);
+
+	bool fieldMatches(const ImGuiTextFilter& filter, const FaluEngine::FieldDesc& field);
 
 	/// @brief ComponentDescのフィールド定義からImGuiウィンドウウィジェットを自動生成する
 	/// @param desc 
 	/// @param component 
 	/// @return 
-	bool drawComponentFields(const FaluEngine::ComponentDesc& desc, void* component);
+	bool drawComponentFields(const FaluEngine::ComponentDesc& desc, void* component,
+		const ImGuiTextFilter* filter = nullptr);
 
 	/// @brief ほかのコンポーネントが必須としているコンポーネントではないか確認する(必須の場合警告ウィンドウ)
 	/// @param scene 

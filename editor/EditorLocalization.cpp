@@ -306,6 +306,18 @@ namespace Editor
 			{ "Gizmo", "ギズモ", nullptr },
 			{ "Drag and drop", "ドラッグ&ドロップ", nullptr },
 			{ "Delete key", "Delete キー", nullptr },
+			// ---- Inspector ----
+			{ "Search properties...", "項目を検索...", nullptr },
+			{ "No matching property", "該当する項目がありません", nullptr },
+			{ "Reset to default", "既定値に戻す", nullptr },
+			{ "Reset Component", "コンポーネントをリセット", nullptr },
+			{ "Copy Values", "値をコピー", nullptr },
+			{ "Paste Values", "値を貼り付け", nullptr },
+			{ "Remove Component", "コンポーネントを削除", nullptr },
+			{ "Modified (not saved yet)", "変更あり(未保存)", nullptr },
+			{ "Layer", "レイヤー", nullptr },
+			{ "Alpha Mode", "透過モード", nullptr },
+			{ "Alpha Cutoff", "透過のしきい値", nullptr },
 		};
 	}
 
